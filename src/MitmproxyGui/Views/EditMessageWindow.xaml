@@ -1,0 +1,58 @@
+<Window x:Class="MitmproxyGui.Views.EditMessageWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Edit" Width="960" Height="720" MinWidth="560" MinHeight="420"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI">
+    <DockPanel Margin="14">
+        <TextBlock x:Name="CaptionText" DockPanel.Dock="Top" FontSize="16" FontWeight="SemiBold"
+                   Margin="0,0,0,10" TextTrimming="CharacterEllipsis" />
+
+        <!-- first line: method + URL, or status + reason -->
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="120" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="FirstLabel" Text="Method" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <TextBox x:Name="FirstBox" Grid.Column="1" FontFamily="{StaticResource MonoFont}" />
+            <TextBlock x:Name="SecondLabel" Grid.Column="2" Text="URL" VerticalAlignment="Center"
+                       Margin="14,0,8,0" />
+            <TextBox x:Name="SecondBox" Grid.Column="3" FontFamily="{StaticResource MonoFont}" />
+        </Grid>
+
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="OkButton" Content="OK" MinWidth="120" IsDefault="True" Click="Ok_Click"
+                        Style="{DynamicResource AccentButtonStyle}" />
+                <Button Content="Cancel" MinWidth="100" Margin="8,0,0,0" IsCancel="True" />
+            </StackPanel>
+            <TextBlock x:Name="ErrorText" Foreground="{StaticResource ErrorTextBrush}" VerticalAlignment="Center"
+                       TextWrapping="Wrap" />
+        </DockPanel>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="2*" MinHeight="60" />
+                <RowDefinition Height="8" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="3*" MinHeight="80" />
+            </Grid.RowDefinitions>
+            <TextBlock Text="Headers (one &quot;Name: value&quot; per line)" Margin="0,0,0,4" />
+            <TextBox x:Name="HeadersBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="NoWrap"
+                     FontFamily="{StaticResource MonoFont}" FontSize="12" VerticalContentAlignment="Top"
+                     HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
+            <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="Transparent" />
+            <DockPanel Grid.Row="3" Margin="0,0,0,4">
+                <Button DockPanel.Dock="Right" Content="Format JSON" Padding="10,2" Click="FormatJson_Click"
+                        x:Name="FormatJsonButton" />
+                <TextBlock x:Name="BodyLabel" Text="Body" VerticalAlignment="Center" />
+            </DockPanel>
+            <TextBox x:Name="BodyBox" Grid.Row="4" AcceptsReturn="True" AcceptsTab="True" TextWrapping="NoWrap"
+                     FontFamily="{StaticResource MonoFont}" FontSize="12" VerticalContentAlignment="Top"
+                     HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
+        </Grid>
+    </DockPanel>
+</Window>

@@ -1,0 +1,48 @@
+<Window x:Class="MitmproxyGui.Views.BlockListWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Block List" Width="760" Height="680" MinWidth="520" MinHeight="460"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI">
+    <DockPanel Margin="16">
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,10"
+                   Text="Requests that match a rule are answered with &quot;403 Blocked by mitmproxy GUI&quot; and never reach the server. Changes apply immediately, without restarting the proxy." />
+        <CheckBox x:Name="EnabledBox" DockPanel.Dock="Top" Content="Enable blocking" Margin="0,0,0,10" />
+
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <Button DockPanel.Dock="Right" Content="Add" MinWidth="80" Margin="6,0,0,0" Click="Add_Click" />
+            <Grid>
+                <TextBox x:Name="AddBox" FontFamily="{StaticResource MonoFont}" VerticalContentAlignment="Center"
+                         KeyDown="AddBox_KeyDown" />
+                <TextBlock Text="URL, host or pattern — e.g. https://example.com/admin, example.com, */robots.txt"
+                           Foreground="{StaticResource MutedTextBrush}" IsHitTestVisible="False"
+                           VerticalAlignment="Center" Margin="12,0,8,0" TextTrimming="CharacterEllipsis"
+                           Visibility="{Binding Text, ElementName=AddBox, Converter={StaticResource EmptyToVisible}}" />
+            </Grid>
+        </DockPanel>
+
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="Apply" MinWidth="90" Click="Apply_Click" />
+                <Button Content="OK" MinWidth="100" Margin="6,0,0,0" IsDefault="False" Click="Ok_Click"
+                        Style="{DynamicResource AccentButtonStyle}" />
+                <Button Content="Cancel" MinWidth="90" Margin="6,0,0,0" IsCancel="True" />
+            </StackPanel>
+            <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </DockPanel>
+
+        <Border DockPanel.Dock="Bottom" Margin="0,10,0,0" Padding="10,8" CornerRadius="4"
+                Background="#14808080">
+            <TextBlock FontFamily="{StaticResource MonoFont}" FontSize="12" xml:space="preserve">https://example.com/path   URLs that start with this text
+example.com/path           the same, for http and https
+example.com                this host and all of its subdomains
+*/robots.txt               * matches any text
+https://example.com/$      $ at the end = this exact URL only
+~d example.com / py: …     mitmproxy filter / Python expression
+# comment                  ignored (also to disable a rule)</TextBlock>
+        </Border>
+
+        <TextBox x:Name="RulesBox" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="{StaticResource MonoFont}"
+                 FontSize="12.5" VerticalContentAlignment="Top" HorizontalScrollBarVisibility="Auto"
+                 VerticalScrollBarVisibility="Auto" />
+    </DockPanel>
+</Window>

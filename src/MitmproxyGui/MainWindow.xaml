@@ -1,0 +1,676 @@
+<Window x:Class="MitmproxyGui.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="clr-namespace:MitmproxyGui.Views"
+        Title="{Binding WindowTitle}" Icon="Assets/app.ico"
+        Width="1360" Height="860" MinWidth="760" MinHeight="520"
+        UseLayoutRounding="True" FontFamily="Segoe UI">
+    <Window.Resources>
+        <SolidColorBrush x:Key="DividerBrush" Color="#33808080" />
+
+        <Style x:Key="ToolButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="ToolToggle" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="Icon" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="ToolLabel" TargetType="TextBlock">
+            <Setter Property="Margin" Value="6,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="ToolSeparator" TargetType="Border">
+            <Setter Property="Width" Value="1" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Margin" Value="8,0,12,0" />
+            <Setter Property="Background" Value="{StaticResource DividerBrush}" />
+        </Style>
+        <Style x:Key="PlaceholderText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+
+        <!-- flow list -->
+        <Style x:Key="FlowRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Intercepted}" Value="True">
+                    <Setter Property="Background" Value="{StaticResource InterceptRowBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding StatusKind}" Value="error">
+                    <Setter Property="Foreground" Value="{StaticResource ErrorTextBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsReplay}" Value="request">
+                    <Setter Property="FontStyle" Value="Italic" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsBlocked}" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="CellText" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="6,0" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style x:Key="CellTextRight" TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+            <Setter Property="HorizontalAlignment" Value="Right" />
+        </Style>
+        <Style x:Key="CellTextMono" TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style x:Key="StatusCell" TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding StatusKind}" Value="ok">
+                    <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding StatusKind}" Value="redirect">
+                    <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding StatusKind}" Value="client-error">
+                    <Setter Property="Foreground" Value="{StaticResource WarnTextBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding StatusKind}" Value="server-error">
+                    <Setter Property="Foreground" Value="{StaticResource ErrorTextBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding StatusKind}" Value="error">
+                    <Setter Property="Foreground" Value="{StaticResource ErrorTextBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding StatusKind}" Value="blocked">
+                    <Setter Property="Foreground" Value="{StaticResource ErrorTextBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- header tables in the detail pane -->
+        <Style x:Key="HeaderGrid" TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
+            <Setter Property="AutoGenerateColumns" Value="False" />
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="HeadersVisibility" Value="Column" />
+            <Setter Property="GridLinesVisibility" Value="None" />
+            <Setter Property="CanUserAddRows" Value="False" />
+            <Setter Property="CanUserDeleteRows" Value="False" />
+            <Setter Property="CanUserSortColumns" Value="False" />
+            <Setter Property="SelectionUnit" Value="FullRow" />
+            <Setter Property="ClipboardCopyMode" Value="ExcludeHeader" />
+            <Setter Property="FontSize" Value="12" />
+            <!-- compact rows; values still wrap -->
+            <Setter Property="MinRowHeight" Value="0" />
+            <Setter Property="RowStyle">
+                <Setter.Value>
+                    <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                        <Setter Property="MinHeight" Value="0" />
+                    </Style>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="CellStyle">
+                <Setter.Value>
+                    <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                        <Setter Property="MinHeight" Value="0" />
+                        <Setter Property="Padding" Value="0" />
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="HeaderNameCell" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="6,2" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+        </Style>
+        <Style x:Key="HeaderValueCell" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="6,2" />
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+        </Style>
+
+        <!-- read-only text areas -->
+        <Style x:Key="ReadOnlyMono" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="IsUndoEnabled" Value="False" />
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="AcceptsReturn" Value="True" />
+            <Setter Property="VerticalContentAlignment" Value="Top" />
+            <Setter Property="HorizontalScrollBarVisibility" Value="Auto" />
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- ============ menu ============ -->
+        <Menu DockPanel.Dock="Top">
+            <MenuItem Header="_File">
+                <MenuItem Header="_Open Flows…" InputGestureText="Ctrl+O" Click="Open_Click" />
+                <MenuItem Header="_Save All Flows…" InputGestureText="Ctrl+S" Click="SaveAll_Click" />
+                <MenuItem Header="Save Visible Flows…" Click="SaveVisible_Click" />
+                <Separator />
+                <MenuItem Header="Export Visible Flows as HAR…" Click="ExportHarVisible_Click" />
+                <Separator />
+                <MenuItem Header="E_xit" Click="Exit_Click" />
+            </MenuItem>
+            <MenuItem Header="_Proxy">
+                <MenuItem Header="Start" InputGestureText="F5" Command="{Binding StartCommand}" />
+                <MenuItem Header="Stop" InputGestureText="Shift+F5" Command="{Binding StopCommand}" />
+                <Separator />
+                <MenuItem Header="Use as System Proxy" IsCheckable="True" IsChecked="{Binding SystemProxyEnabled}" />
+                <Separator />
+                <MenuItem Header="_Settings…" InputGestureText="Ctrl+," Click="Settings_Click" />
+            </MenuItem>
+            <MenuItem Header="F_low">
+                <MenuItem Header="Resume" InputGestureText="A" Click="ResumeSelected_Click" />
+                <MenuItem Header="Edit and Resume…" InputGestureText="E" Click="EditResume_Click" />
+                <MenuItem Header="Resume All" InputGestureText="Shift+A" Command="{Binding ResumeAllCommand}" />
+                <MenuItem Header="Kill" InputGestureText="X" Click="Kill_Click" />
+                <Separator />
+                <MenuItem Header="Replay" InputGestureText="R" Click="Replay_Click" />
+                <MenuItem Header="Edit and Replay…" InputGestureText="Shift+R" Click="EditReplay_Click" />
+                <Separator />
+                <MenuItem Header="Delete" InputGestureText="Del" Click="Delete_Click" />
+                <MenuItem Header="Clear All" InputGestureText="Ctrl+L" Click="Clear_Click" />
+            </MenuItem>
+            <MenuItem Header="_Tools">
+                <MenuItem Header="Install CA Certificate…" Click="InstallCert_Click" />
+                <MenuItem Header="Uninstall CA Certificate…" Click="UninstallCert_Click" />
+                <MenuItem Header="Open Certificate Folder" Click="OpenCertFolder_Click" />
+                <Separator />
+                <MenuItem Header="Block List…" Click="BlockList_Click" />
+                <MenuItem Header="WireGuard Client Configuration…" Click="WireGuard_Click" />
+            </MenuItem>
+            <MenuItem Header="_View">
+                <MenuItem Header="Auto Scroll" IsCheckable="True" IsChecked="{Binding AutoScroll}" />
+                <MenuItem Header="Show Log" IsCheckable="True" IsChecked="{Binding ShowLog}" />
+            </MenuItem>
+            <MenuItem Header="_Help">
+                <MenuItem Header="Filter Syntax" Click="FilterHelp_Click" />
+                <MenuItem Header="Keyboard Shortcuts" Click="Shortcuts_Click" />
+                <Separator />
+                <MenuItem Header="About" Click="About_Click" />
+            </MenuItem>
+        </Menu>
+
+        <!-- ============ toolbar ============ -->
+        <Border DockPanel.Dock="Top" Padding="10,6" BorderThickness="0,0,0,1" BorderBrush="{StaticResource DividerBrush}">
+            <WrapPanel Orientation="Horizontal">
+                <StackPanel Orientation="Horizontal" Margin="0,2">
+                <TextBlock Text="Mode" VerticalAlignment="Center" Margin="2,0,6,0"
+                           Foreground="{StaticResource MutedTextBrush}" />
+                <ComboBox x:Name="ModeBox" AutomationProperties.Name="Mode" Width="128" Margin="0,0,4,0"
+                          VerticalAlignment="Center" ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}"
+                          IsEnabled="{Binding CanChangeMode}"
+                          ToolTip="Proxy mode. Changing it while the proxy runs restarts the proxy in the new mode" />
+                <Grid Width="250" Margin="0,0,6,0" VerticalAlignment="Center"
+                      Visibility="{Binding IsModeArgumentVisible, Converter={StaticResource BoolToVis}}">
+                    <TextBox x:Name="ModeArgBox" AutomationProperties.Name="Mode argument"
+                             Text="{Binding ModeArgument, UpdateSourceTrigger=LostFocus}"
+                             IsEnabled="{Binding CanChangeMode}" FontFamily="{StaticResource MonoFont}"
+                             VerticalContentAlignment="Center" KeyDown="ModeArgBox_KeyDown"
+                             ToolTip="{Binding ModeArgumentHint}" />
+                    <TextBlock Style="{StaticResource PlaceholderText}" Margin="12,0,8,0" Text="{Binding ModeArgumentHint}"
+                               Visibility="{Binding Text, ElementName=ModeArgBox, Converter={StaticResource EmptyToVisible}}" />
+                </Grid>
+                <Button Style="{StaticResource ToolButton}" x:Name="StartButton" AutomationProperties.Name="Start" Command="{Binding StartCommand}" ToolTip="Start the proxy (F5)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE768;" Foreground="{StaticResource SuccessBrush}" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Start" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource ToolButton}" x:Name="StopButton" AutomationProperties.Name="Stop" Command="{Binding StopCommand}" ToolTip="Stop the proxy (Shift+F5)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE71A;" Foreground="{StaticResource ErrorTextBrush}" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Stop" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource ToolButton}" x:Name="SettingsButton" AutomationProperties.Name="Settings" Click="Settings_Click" ToolTip="Settings (Ctrl+,)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE713;" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Settings" />
+                    </StackPanel>
+                </Button>
+                <ToggleButton Style="{StaticResource ToolToggle}" x:Name="SystemProxyToggle"
+                              AutomationProperties.Name="System Proxy" IsChecked="{Binding SystemProxyEnabled}"
+                              ToolTip="While the proxy is running, point the Windows proxy settings to this app">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE774;" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="System Proxy" />
+                    </StackPanel>
+                </ToggleButton>
+                <Button Style="{StaticResource ToolButton}" x:Name="WireGuardButton"
+                        AutomationProperties.Name="WireGuard Config" Click="WireGuard_Click"
+                        Visibility="{Binding IsWireGuardActive, Converter={StaticResource BoolToVis}}"
+                        ToolTip="Connection settings for WireGuard clients (WSL, phones, …)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE71B;" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="WireGuard Config" />
+                    </StackPanel>
+                </Button>
+                <Border Style="{StaticResource ToolSeparator}" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Margin="0,2">
+                <ToggleButton Style="{StaticResource ToolToggle}" x:Name="BlockToggle" AutomationProperties.Name="Block"
+                              IsChecked="{Binding BlockEnabled}" ToolTip="{Binding BlockToolTip}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE733;" Foreground="{StaticResource ErrorTextBrush}" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Block" />
+                    </StackPanel>
+                </ToggleButton>
+                <Button Style="{StaticResource ToolButton}" x:Name="BlockListButton" AutomationProperties.Name="Block List"
+                        Click="BlockList_Click" ToolTip="Edit the URLs, hosts and patterns to block">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE70F;" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Block List…" />
+                    </StackPanel>
+                </Button>
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE7BA;" Foreground="{StaticResource ErrorTextBrush}"
+                           Margin="0,0,6,0" ToolTip="{Binding BlockListError}"
+                           Visibility="{Binding BlockListError, Converter={StaticResource NonEmptyToVisible}}" />
+                <Border Style="{StaticResource ToolSeparator}" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Margin="0,2">
+                <ToggleButton Style="{StaticResource ToolToggle}" x:Name="InterceptToggle" AutomationProperties.Name="Intercept" IsChecked="{Binding InterceptEnabled}"
+                              ToolTip="Pause matching traffic so that it can be edited">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE769;" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Intercept" />
+                    </StackPanel>
+                </ToggleButton>
+                <Grid Width="260" VerticalAlignment="Center" Margin="0,0,4,0">
+                    <TextBox x:Name="InterceptFilterBox" Text="{Binding InterceptFilter, UpdateSourceTrigger=PropertyChanged}"
+                             FontFamily="{StaticResource MonoFont}" VerticalContentAlignment="Center"
+                             ToolTip="mitmproxy filter expression (~d example.com) or Python expression (py: method == &quot;POST&quot;). Empty = all traffic" />
+                    <TextBlock Style="{StaticResource PlaceholderText}" Margin="12,0,8,0"
+                               Text="Condition (empty = all), e.g. ~d example.com / py: …"
+                               Visibility="{Binding Text, ElementName=InterceptFilterBox, Converter={StaticResource EmptyToVisible}}" />
+                </Grid>
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE7BA;" Foreground="{StaticResource ErrorTextBrush}"
+                           Margin="0,0,6,0" ToolTip="{Binding InterceptFilterError}"
+                           Visibility="{Binding InterceptFilterError, Converter={StaticResource NonEmptyToVisible}}" />
+                <CheckBox Content="Req" IsChecked="{Binding InterceptRequests}" VerticalAlignment="Center"
+                          Margin="4,0,0,0" MinWidth="0" ToolTip="Intercept requests" />
+                <CheckBox Content="Resp" IsChecked="{Binding InterceptResponses}" VerticalAlignment="Center"
+                          Margin="4,0,8,0" MinWidth="0" ToolTip="Intercept responses" />
+                <Button Style="{StaticResource ToolButton}" x:Name="ResumeAllButton"
+                        AutomationProperties.Name="Resume All" Command="{Binding ResumeAllCommand}"
+                        ToolTip="Resume all intercepted flows (Shift+A)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE72A;" />
+                        <TextBlock Style="{StaticResource ToolLabel}">
+                            <Run Text="Resume All" />
+                            <Run Text="{Binding InterceptedCount, Mode=OneWay, StringFormat=({0})}" />
+                        </TextBlock>
+                    </StackPanel>
+                </Button>
+                <Border Style="{StaticResource ToolSeparator}" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Margin="0,2">
+                <Button Style="{StaticResource ToolButton}" x:Name="OpenButton" AutomationProperties.Name="Open" Click="Open_Click" ToolTip="Open a flow file (Ctrl+O)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Open" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource ToolButton}" x:Name="SaveButton" AutomationProperties.Name="Save" Click="SaveAll_Click" ToolTip="Save all flows (Ctrl+S)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE74E;" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Save" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource ToolButton}" x:Name="ClearButton" AutomationProperties.Name="Clear" Click="Clear_Click" ToolTip="Delete all flows (Ctrl+L)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Clear" />
+                    </StackPanel>
+                </Button>
+                </StackPanel>
+            </WrapPanel>
+        </Border>
+
+        <!-- ============ status bar ============ -->
+        <StatusBar DockPanel.Dock="Bottom" Padding="6,0">
+            <StatusBarItem DockPanel.Dock="Right">
+                <TextBlock Foreground="{StaticResource MutedTextBrush}">
+                    <Run Text="mitmproxy" />
+                    <Run Text="{Binding MitmVersion, Mode=OneWay}" />
+                </TextBlock>
+            </StatusBarItem>
+            <StatusBarItem DockPanel.Dock="Right"
+                           Visibility="{Binding InterceptedCount, Converter={StaticResource PositiveToVisible}}">
+                <TextBlock Foreground="{StaticResource WarnTextBrush}" FontWeight="SemiBold">
+                    <Run Text="Intercepted:" />
+                    <Run Text="{Binding InterceptedCount, Mode=OneWay}" />
+                </TextBlock>
+            </StatusBarItem>
+            <StatusBarItem DockPanel.Dock="Right">
+                <TextBlock>
+                    <Run Text="{Binding VisibleCount, Mode=OneWay}" />
+                    <Run Text="/" />
+                    <Run Text="{Binding TotalCount, Mode=OneWay}" />
+                    <Run Text="flows" />
+                </TextBlock>
+            </StatusBarItem>
+            <StatusBarItem>
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse Width="9" Height="9" VerticalAlignment="Center">
+                        <Ellipse.Style>
+                            <Style TargetType="Ellipse">
+                                <Setter Property="Fill" Value="{StaticResource MutedTextBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding State}" Value="Running">
+                                        <Setter Property="Fill" Value="{StaticResource SuccessBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding State}" Value="Starting">
+                                        <Setter Property="Fill" Value="{StaticResource WarnTextBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding State}" Value="Stopping">
+                                        <Setter Property="Fill" Value="{StaticResource WarnTextBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding State}" Value="NotAvailable">
+                                        <Setter Property="Fill" Value="{StaticResource ErrorTextBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Ellipse.Style>
+                    </Ellipse>
+                    <TextBlock Text="{Binding StateText}" Margin="6,0,0,0" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding ListenText}" Margin="12,0,0,0" FontFamily="{StaticResource MonoFont}" />
+                    <TextBlock Text="System proxy ON" Margin="12,0,0,0" Foreground="{StaticResource SuccessBrush}"
+                               Visibility="{Binding SystemProxyActive, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Text="{Binding StatusMessage}" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"
+                               Foreground="{StaticResource MutedTextBrush}" />
+                </StackPanel>
+            </StatusBarItem>
+        </StatusBar>
+
+        <!-- ============ main area ============ -->
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" MinHeight="200" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition x:Name="LogRow" Height="140" />
+            </Grid.RowDefinitions>
+
+            <!-- filter bar -->
+            <Grid Margin="10,8,10,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid>
+                    <TextBox x:Name="FilterBox" Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}"
+                             Padding="32,6,8,6" VerticalContentAlignment="Center" KeyDown="FilterBox_KeyDown"
+                             FontFamily="{StaticResource MonoFont}" />
+                    <TextBlock Style="{StaticResource Icon}" Text="&#xE71C;" Margin="12,0,0,0"
+                               HorizontalAlignment="Left" IsHitTestVisible="False"
+                               Foreground="{StaticResource MutedTextBrush}" />
+                    <TextBlock Style="{StaticResource PlaceholderText}" Margin="34,0,8,0"
+                               Text="Filter — text / mitmproxy expression (~d example.com &amp; ~m POST) / Python expression (py: status &gt;= 400)   Ctrl+F"
+                               Visibility="{Binding Text, ElementName=FilterBox, Converter={StaticResource EmptyToVisible}}" />
+                </Grid>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding FilterError}" Foreground="{StaticResource ErrorTextBrush}"
+                               Margin="10,0,0,0" MaxWidth="420" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding FilterError}" VerticalAlignment="Center" />
+                    <Button Margin="8,0,0,0" Padding="9,4" Click="FilterHelp_Click" ToolTip="Filter Syntax">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE897;" FontSize="13" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- flow list + details -->
+            <Grid Grid.Row="1" Margin="10,0,10,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="ListColumn" Width="3*" MinWidth="300" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition x:Name="DetailsColumn" Width="2*" MinWidth="340" />
+                </Grid.ColumnDefinitions>
+
+                <DataGrid x:Name="FlowGrid"
+                          ItemsSource="{Binding FlowsView}"
+                          SelectedItem="{Binding SelectedFlow, Mode=TwoWay}"
+                          AutoGenerateColumns="False" IsReadOnly="True"
+                          SelectionMode="Extended" SelectionUnit="FullRow"
+                          HeadersVisibility="Column" GridLinesVisibility="None"
+                          CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeRows="False"
+                          CanUserReorderColumns="True" CanUserSortColumns="True"
+                          RowHeight="26" FontSize="12.5"
+                          EnableRowVirtualization="True"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          VirtualizingPanel.ScrollUnit="Item"
+                          RowStyle="{StaticResource FlowRowStyle}"
+                          PreviewKeyDown="FlowGrid_PreviewKeyDown"
+                          MouseDoubleClick="FlowGrid_MouseDoubleClick"
+                          ContextMenuOpening="FlowGrid_ContextMenuOpening">
+                    <DataGrid.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem x:Name="CtxResume" Header="Resume" InputGestureText="A" Click="ResumeSelected_Click" />
+                            <MenuItem x:Name="CtxEditResume" Header="Edit and Resume…" InputGestureText="E" Click="EditResume_Click" />
+                            <MenuItem x:Name="CtxKill" Header="Kill" InputGestureText="X" Click="Kill_Click" />
+                            <Separator />
+                            <MenuItem x:Name="CtxReplay" Header="Replay" InputGestureText="R" Click="Replay_Click" />
+                            <MenuItem x:Name="CtxEditReplay" Header="Edit and Replay…" InputGestureText="Shift+R" Click="EditReplay_Click" />
+                            <Separator />
+                            <MenuItem x:Name="CtxBlockUrl" Header="Block This URL" Click="BlockUrl_Click" />
+                            <MenuItem x:Name="CtxBlockHost" Header="Block This Host" Click="BlockHost_Click" />
+                            <Separator />
+                            <MenuItem Header="Copy URL" Click="CopyUrl_Click" />
+                            <MenuItem Header="Copy as cURL" Click="CopyCurl_Click" />
+                            <MenuItem Header="Copy Raw Request" Click="CopyRawRequest_Click" />
+                            <MenuItem x:Name="CtxCopyResponse" Header="Copy Raw Response" Click="CopyRawResponse_Click" />
+                            <Separator />
+                            <MenuItem Header="Save Selected Flows…" Click="SaveSelected_Click" />
+                            <MenuItem Header="Export Selected Flows as HAR…" Click="ExportHarSelected_Click" />
+                            <Separator />
+                            <MenuItem Header="Delete" InputGestureText="Del" Click="Delete_Click" />
+                        </ContextMenu>
+                    </DataGrid.ContextMenu>
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="" Width="30" MinWidth="30" CanUserSort="False" CanUserResize="False">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock x:Name="Glyph" Text="{Binding StateGlyph, Mode=OneWay}"
+                                               FontFamily="{StaticResource IconFont}" FontSize="12"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{StaticResource MutedTextBrush}" />
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding StatusKind}" Value="error">
+                                            <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource ErrorTextBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsBlocked}" Value="True">
+                                            <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource ErrorTextBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsReplay}" Value="request">
+                                            <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource ReplayTextBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Intercepted}" Value="True">
+                                            <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource WarnTextBrush}" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="#" Binding="{Binding Index, Mode=OneWay}" Width="54" MinWidth="40"
+                                            ElementStyle="{StaticResource CellTextRight}" />
+                        <DataGridTextColumn Header="Time" Binding="{Binding TimeText, Mode=OneWay}" SortMemberPath="Created"
+                                            Width="96" MinWidth="84" ElementStyle="{StaticResource CellText}" />
+                        <DataGridTextColumn Header="Method" Binding="{Binding Method, Mode=OneWay}" Width="96" MinWidth="72"
+                                            ElementStyle="{StaticResource CellText}" />
+                        <DataGridTextColumn Header="Host" Binding="{Binding HostText, Mode=OneWay}" Width="190" MinWidth="100"
+                                            ElementStyle="{StaticResource CellText}" />
+                        <DataGridTextColumn Header="Path" Binding="{Binding PathText, Mode=OneWay}" Width="*" MinWidth="140"
+                                            ElementStyle="{StaticResource CellTextMono}" />
+                        <DataGridTextColumn Header="Status" Binding="{Binding StatusText, Mode=OneWay}"
+                                            SortMemberPath="StatusCode" Width="92" MinWidth="70"
+                                            ElementStyle="{StaticResource StatusCell}" />
+                        <DataGridTextColumn Header="Type" Binding="{Binding ContentTypeText, Mode=OneWay}" Width="140" MinWidth="70"
+                                            ElementStyle="{StaticResource CellText}" />
+                        <DataGridTextColumn Header="Size" Binding="{Binding SizeText, Mode=OneWay}" SortMemberPath="SizeBytes"
+                                            Width="80" MinWidth="60" ElementStyle="{StaticResource CellTextRight}" />
+                        <DataGridTextColumn Header="Duration" Binding="{Binding DurationText, Mode=OneWay}"
+                                            SortMemberPath="DurationMs" Width="88" MinWidth="70"
+                                            ElementStyle="{StaticResource CellTextRight}" />
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent"
+                              ResizeBehavior="PreviousAndNext" ResizeDirection="Columns" />
+
+                <!-- ============ details ============ -->
+                <Grid Grid.Column="2" DataContext="{Binding SelectedFlow}">
+                    <TextBlock Text="Select a flow to see its details" HorizontalAlignment="Center"
+                               VerticalAlignment="Center" Foreground="{StaticResource MutedTextBrush}"
+                               Visibility="{Binding Converter={StaticResource NullToVisible}}" />
+
+                    <Grid Visibility="{Binding Converter={StaticResource NotNullToVisible}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Border Background="{StaticResource InterceptBannerBrush}" CornerRadius="6" Padding="10,6"
+                                Margin="0,0,0,8" Visibility="{Binding Intercepted, Converter={StaticResource BoolToVis}}">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button x:Name="BannerResumeButton" AutomationProperties.Name="Resume" Click="ResumeSelected_Click" Padding="10,4" Margin="4,0,0,0"
+                                            Style="{DynamicResource AccentButtonStyle}" ToolTip="Resume (A)">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE768;" FontSize="12" />
+                                            <TextBlock Text="Resume" Margin="6,0,0,0" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="BannerEditButton" AutomationProperties.Name="Edit and Resume" Click="EditResume_Click" Padding="10,4" Margin="4,0,0,0" ToolTip="Edit and resume (E)">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE70F;" FontSize="12" />
+                                            <TextBlock Text="Edit and Resume…" Margin="6,0,0,0" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="BannerKillButton" AutomationProperties.Name="Kill" Click="Kill_Click" Padding="10,4" Margin="4,0,0,0" ToolTip="Kill (X)">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="12" />
+                                            <TextBlock Text="Kill" Margin="6,0,0,0" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                                <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap">
+                                    <Run Text="{Binding InterceptPhaseText, Mode=OneWay}" /><Run Text=" intercepted" />
+                                </TextBlock>
+                            </DockPanel>
+                        </Border>
+
+                        <TextBox Grid.Row="1" Text="{Binding SummaryText, Mode=OneWay}" IsReadOnly="True"
+                                 FontFamily="{StaticResource MonoFont}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                 MaxHeight="64" VerticalScrollBarVisibility="Auto" Margin="0,0,0,6" />
+
+                        <TabControl Grid.Row="2">
+                            <TabItem Header="Request">
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="2*" MinHeight="60" />
+                                        <RowDefinition Height="8" />
+                                        <RowDefinition Height="3*" MinHeight="80" />
+                                    </Grid.RowDefinitions>
+                                    <DataGrid Style="{StaticResource HeaderGrid}" ItemsSource="{Binding Request.Headers}">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Name" Binding="{Binding [0], Mode=OneWay}" Width="180"
+                                                                ElementStyle="{StaticResource HeaderNameCell}" />
+                                            <DataGridTextColumn Header="Value" Binding="{Binding [1], Mode=OneWay}" Width="*"
+                                                                ElementStyle="{StaticResource HeaderValueCell}" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                    <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                                    <v:BodyView Grid.Row="2" Body="{Binding Request.Body}"
+                                                ContentType="{Binding Request.ContentType, Mode=OneWay}"
+                                                Placeholder="(no body)" />
+                                </Grid>
+                            </TabItem>
+                            <TabItem Header="Response">
+                                <Grid Margin="0,6,0,0">
+                                    <TextBlock Text="{Binding ResponsePlaceholder}" HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" TextWrapping="Wrap" Margin="12"
+                                               Foreground="{StaticResource MutedTextBrush}"
+                                               Visibility="{Binding Response, Converter={StaticResource NullToVisible}}" />
+                                    <Grid Visibility="{Binding Response, Converter={StaticResource NotNullToVisible}}">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="2*" MinHeight="60" />
+                                            <RowDefinition Height="8" />
+                                            <RowDefinition Height="3*" MinHeight="80" />
+                                        </Grid.RowDefinitions>
+                                        <DataGrid Style="{StaticResource HeaderGrid}" ItemsSource="{Binding Response.Headers}">
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="Name" Binding="{Binding [0], Mode=OneWay}" Width="180"
+                                                                    ElementStyle="{StaticResource HeaderNameCell}" />
+                                                <DataGridTextColumn Header="Value" Binding="{Binding [1], Mode=OneWay}" Width="*"
+                                                                    ElementStyle="{StaticResource HeaderValueCell}" />
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                        <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                                        <v:BodyView Grid.Row="2" Body="{Binding Response.Body}"
+                                                    ContentType="{Binding Response.ContentType, Mode=OneWay}"
+                                                    Placeholder="(no body)" />
+                                    </Grid>
+                                </Grid>
+                            </TabItem>
+                            <TabItem Header="WebSocket" Visibility="{Binding IsWebSocket, Converter={StaticResource BoolToVis}}">
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="*" MinHeight="80" />
+                                        <RowDefinition Height="8" />
+                                        <RowDefinition Height="*" MinHeight="80" />
+                                    </Grid.RowDefinitions>
+                                    <ListView x:Name="WsList" ItemsSource="{Binding WsMessages}" FontSize="12">
+                                        <ListView.View>
+                                            <GridView>
+                                                <GridViewColumn Header="Dir" Width="70" DisplayMemberBinding="{Binding Direction}" />
+                                                <GridViewColumn Header="Time" Width="96" DisplayMemberBinding="{Binding TimeText}" />
+                                                <GridViewColumn Header="Type" Width="60" DisplayMemberBinding="{Binding TypeText}" />
+                                                <GridViewColumn Header="Size" Width="70" DisplayMemberBinding="{Binding SizeText}" />
+                                                <GridViewColumn Header="Content" Width="400" DisplayMemberBinding="{Binding Preview}" />
+                                            </GridView>
+                                        </ListView.View>
+                                    </ListView>
+                                    <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                                    <TextBox Grid.Row="2" Style="{StaticResource ReadOnlyMono}"
+                                             Text="{Binding SelectedItem.FullText, ElementName=WsList, Mode=OneWay}" />
+                                </Grid>
+                            </TabItem>
+                            <TabItem Header="Details">
+                                <TextBox Style="{StaticResource ReadOnlyMono}" Margin="0,6,0,0"
+                                         Text="{Binding DetailsText, Mode=OneWay}" />
+                            </TabItem>
+                        </TabControl>
+                    </Grid>
+                </Grid>
+            </Grid>
+
+            <!-- ============ log ============ -->
+            <GridSplitter x:Name="LogSplitter" Grid.Row="2" Height="8" HorizontalAlignment="Stretch"
+                          ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Background="Transparent" />
+            <DockPanel x:Name="LogPanel" Grid.Row="3" Margin="10,0,10,6">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,3">
+                    <Button DockPanel.Dock="Right" Click="ClearLog_Click" Padding="8,2" ToolTip="Clear log">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE894;" FontSize="12" />
+                    </Button>
+                    <TextBlock Text="Log" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </DockPanel>
+                <TextBox x:Name="LogBox" Style="{StaticResource ReadOnlyMono}" FontSize="11.5" />
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</Window>

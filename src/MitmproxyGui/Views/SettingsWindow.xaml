@@ -1,0 +1,152 @@
+<Window x:Class="MitmproxyGui.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Settings" Width="720" Height="760" MinWidth="560" MinHeight="480"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Segoe UI">
+    <Window.Resources>
+        <Style x:Key="SectionHeader" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,14,0,8" />
+        </Style>
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,12,0" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,3,0,0" />
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Padding="16,12">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="OK" MinWidth="110" IsDefault="True" Click="Ok_Click"
+                            Style="{DynamicResource AccentButtonStyle}" />
+                    <Button Content="Cancel" MinWidth="100" Margin="8,0,0,0" IsCancel="True" />
+                </StackPanel>
+                <TextBlock x:Name="ErrorText" Foreground="{StaticResource ErrorTextBrush}" VerticalAlignment="Center"
+                           TextWrapping="Wrap" />
+            </DockPanel>
+        </Border>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="16,0,16,0">
+            <StackPanel Margin="0,0,8,8">
+                <TextBlock Text="mitmproxy" Style="{StaticResource SectionHeader}" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="150" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="mitmdump.exe" Style="{StaticResource Label}" />
+                    <TextBox x:Name="MitmdumpPathBox" Grid.Column="1" />
+                    <Button Grid.Column="2" Content="Browse…" Margin="6,0,0,0" Click="Browse_Click" />
+                </Grid>
+                <TextBlock x:Name="DetectedPathText" Style="{StaticResource Hint}" Margin="150,3,0,0" />
+
+                <TextBlock Text="Proxy" Style="{StaticResource SectionHeader}" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="150" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="Listen address" Style="{StaticResource Label}" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <TextBox x:Name="ListenHostBox" Width="200" />
+                        <TextBlock Text="Port" VerticalAlignment="Center" Margin="16,0,8,0" />
+                        <TextBox x:Name="ListenPortBox" Width="90" />
+                    </StackPanel>
+                    <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource Hint}"
+                               Text="127.0.0.1 = this PC only / 0.0.0.0 = also reachable from other devices (phones etc.) / empty = all interfaces" />
+
+                    <TextBlock Grid.Row="2" Text="Mode" Style="{StaticResource Label}" Margin="0,10,12,0" />
+                    <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,10,0,0">
+                        <ComboBox x:Name="ModeBox" Width="160" SelectionChanged="Mode_Changed">
+                            <ComboBoxItem Content="regular" />
+                            <ComboBoxItem Content="upstream" />
+                            <ComboBoxItem Content="reverse" />
+                            <ComboBoxItem Content="socks5" />
+                            <ComboBoxItem Content="local" />
+                            <ComboBoxItem Content="wireguard" />
+                            <ComboBoxItem Content="transparent" />
+                        </ComboBox>
+                        <TextBox x:Name="ModeArgBox" Width="300" Margin="8,0,0,0" />
+                    </StackPanel>
+                    <TextBlock x:Name="ModeHint" Grid.Row="3" Grid.Column="1" Style="{StaticResource Hint}" />
+
+                    <CheckBox x:Name="SslInsecureBox" Grid.Row="4" Grid.Column="1" Margin="0,10,0,0"
+                              Content="Do not verify upstream TLS certificates (--ssl-insecure)" />
+                </Grid>
+
+                <TextBlock Text="Ignored hosts (--ignore-hosts)" Style="{StaticResource SectionHeader}" />
+                <TextBox x:Name="IgnoreHostsBox" AcceptsReturn="True" Height="80" TextWrapping="NoWrap"
+                         VerticalScrollBarVisibility="Auto" FontFamily="{StaticResource MonoFont}"
+                         VerticalContentAlignment="Top" />
+                <TextBlock Style="{StaticResource Hint}"
+                           Text="One regular expression per line (matched against host:port). Matching traffic is passed through without decryption, e.g. for apps that pin certificates. Example: ^(.+\.)?apple\.com:443$" />
+
+                <TextBlock Text="Python scripts (mitmproxy addons)" Style="{StaticResource SectionHeader}" />
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Margin="8,0,0,0">
+                        <Button Content="Add…" MinWidth="110" Click="AddScript_Click" />
+                        <Button Content="Create Sample…" MinWidth="110" Margin="0,6,0,0" Click="CreateSampleScript_Click" />
+                    </StackPanel>
+                    <TextBox x:Name="ScriptsBox" AcceptsReturn="True" Height="80" TextWrapping="NoWrap"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                             FontFamily="{StaticResource MonoFont}" VerticalContentAlignment="Top" />
+                </DockPanel>
+                <TextBlock Style="{StaticResource Hint}"
+                           Text="One file per line (lines starting with # are ignored). Hooks such as request / response can modify traffic. mitmproxy reloads a script automatically when it is saved; print / logging output appears in the log pane." />
+
+                <TextBlock Text="Additional mitmdump arguments" Style="{StaticResource SectionHeader}" />
+                <TextBox x:Name="ExtraArgsBox" FontFamily="{StaticResource MonoFont}" />
+                <TextBlock Style="{StaticResource Hint}"
+                           Text="Example: --set upstream_auth=user:pass   --set stream_large_bodies=10m" />
+
+                <TextBlock Text="GUI" Style="{StaticResource SectionHeader}" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="220" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="Max body size to capture (KB)" Style="{StaticResource Label}" />
+                    <TextBox x:Name="BodyLimitBox" Grid.Column="1" Width="120" HorizontalAlignment="Left" />
+                    <TextBlock Grid.Row="1" Text="Max number of flows to keep" Style="{StaticResource Label}"
+                               Margin="0,8,12,0" />
+                    <TextBox x:Name="MaxFlowsBox" Grid.Row="1" Grid.Column="1" Width="120"
+                             HorizontalAlignment="Left" Margin="0,8,0,0" />
+                    <TextBlock Grid.Row="2" Text="Theme" Style="{StaticResource Label}" Margin="0,8,12,0" />
+                    <ComboBox x:Name="ThemeBox" Grid.Row="2" Grid.Column="1" Width="160" HorizontalAlignment="Left"
+                              Margin="0,8,0,0">
+                        <ComboBoxItem Content="Use system setting" Tag="System" />
+                        <ComboBoxItem Content="Light" Tag="Light" />
+                        <ComboBoxItem Content="Dark" Tag="Dark" />
+                    </ComboBox>
+                </Grid>
+
+                <TextBlock Text="System proxy" Style="{StaticResource SectionHeader}" />
+                <TextBlock Text="Bypass list (ProxyOverride, separated by semicolons)" Margin="0,0,0,4" />
+                <TextBox x:Name="BypassBox" FontFamily="{StaticResource MonoFont}" />
+                <TextBlock Style="{StaticResource Hint}"
+                           Text="When System Proxy is on in the toolbar, the Windows proxy settings point to this app while the proxy is running. The original settings are restored when the proxy stops or the app exits." />
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

@@ -1,0 +1,22 @@
+# build output
+bin/
+obj/
+publish/
+artifacts/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Python
+__pycache__/
+*.pyc
+
+# misc
+*.log
+*.mitm
+*.har
+Thumbs.db

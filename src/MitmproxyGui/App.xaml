@@ -1,0 +1,29 @@
+<Application x:Class="MitmproxyGui.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:MitmproxyGui.Views"
+             ShutdownMode="OnMainWindowClose">
+    <Application.Resources>
+        <ResourceDictionary>
+            <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+            <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas, BIZ UDGothic, MS Gothic</FontFamily>
+
+            <BooleanToVisibilityConverter x:Key="BoolToVis" />
+            <v:InverseBoolToVisibilityConverter x:Key="InverseBoolToVis" />
+            <v:NullToVisibilityConverter x:Key="NullToVisible" />
+            <v:NullToVisibilityConverter x:Key="NotNullToVisible" Invert="True" />
+            <v:EmptyStringToVisibilityConverter x:Key="EmptyToVisible" />
+            <v:EmptyStringToVisibilityConverter x:Key="NonEmptyToVisible" Invert="True" />
+            <v:PositiveToVisibilityConverter x:Key="PositiveToVisible" />
+
+            <!-- semi-transparent / mid-tone colors work with both light and dark themes -->
+            <SolidColorBrush x:Key="InterceptRowBrush" Color="#55FFB020" />
+            <SolidColorBrush x:Key="InterceptBannerBrush" Color="#38FFB020" />
+            <SolidColorBrush x:Key="ErrorTextBrush" Color="#E5484D" />
+            <SolidColorBrush x:Key="WarnTextBrush" Color="#E08A1E" />
+            <SolidColorBrush x:Key="MutedTextBrush" Color="#8A8F98" />
+            <SolidColorBrush x:Key="SuccessBrush" Color="#2EA043" />
+            <SolidColorBrush x:Key="ReplayTextBrush" Color="#4C8DF6" />
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>
