@@ -27,6 +27,23 @@
             <Setter Property="Margin" Value="6,0,0,0" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
+        <!-- label of an on/off toggle: shows the state ("On" while pressed) instead of a fixed text -->
+        <Style x:Key="ToggleStateLabel" TargetType="TextBlock" BasedOn="{StaticResource ToolLabel}">
+            <Setter Property="Text" Value="Off" />
+            <Setter Property="MinWidth" Value="24" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Value="True">
+                    <Setter Property="Text" Value="On" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- muted caption in front of each toolbar group -->
+        <Style x:Key="GroupCaption" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="2,0,8,0" />
+            <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+        </Style>
         <Style x:Key="ToolSeparator" TargetType="Border">
             <Setter Property="Width" Value="1" />
             <Setter Property="Height" Value="24" />
@@ -165,9 +182,21 @@
                 <MenuItem Header="Start" InputGestureText="F5" Command="{Binding StartCommand}" />
                 <MenuItem Header="Stop" InputGestureText="Shift+F5" Command="{Binding StopCommand}" />
                 <Separator />
-                <MenuItem Header="Use as System Proxy" IsCheckable="True" IsChecked="{Binding SystemProxyEnabled}" />
+                <MenuItem Header="Use as System Proxy" IsCheckable="True" IsChecked="{Binding SystemProxyEnabled}"
+                          IsEnabled="{Binding SupportsSystemProxy}" ToolTip="{Binding SystemProxyToolTip}"
+                          ToolTipService.ShowOnDisabled="True" />
+                <MenuItem Header="WireGuard Client Configuration…" Click="WireGuard_Click"
+                          ToolTip="WireGuard mode: configuration for clients that connect to mitmproxy (WSL, phones, …)" />
                 <Separator />
                 <MenuItem Header="_Settings…" InputGestureText="Ctrl+," Click="Settings_Click" />
+            </MenuItem>
+            <MenuItem Header="_Outbound">
+                <MenuItem Header="{Binding OutboundMenuHeader}" IsCheckable="True" IsChecked="{Binding OutboundEnabled}"
+                          IsEnabled="{Binding HasOutboundTarget}" ToolTip="{Binding OutboundToolTip}"
+                          ToolTipService.ShowOnDisabled="True" />
+                <Separator />
+                <MenuItem Header="Outbound Settings…" Click="OutboundSettings_Click"
+                          ToolTip="Choose direct connections, an HTTP(S) proxy or the built-in OpenVPN client" />
             </MenuItem>
             <MenuItem Header="F_low">
                 <MenuItem Header="Resume" InputGestureText="A" Click="ResumeSelected_Click" />
@@ -187,7 +216,6 @@
                 <MenuItem Header="Open Certificate Folder" Click="OpenCertFolder_Click" />
                 <Separator />
                 <MenuItem Header="Block List…" Click="BlockList_Click" />
-                <MenuItem Header="WireGuard Client Configuration…" Click="WireGuard_Click" />
             </MenuItem>
             <MenuItem Header="_View">
                 <MenuItem Header="Auto Scroll" IsCheckable="True" IsChecked="{Binding AutoScroll}" />
@@ -204,13 +232,13 @@
         <!-- ============ toolbar ============ -->
         <Border DockPanel.Dock="Top" Padding="10,6" BorderThickness="0,0,0,1" BorderBrush="{StaticResource DividerBrush}">
             <WrapPanel Orientation="Horizontal">
+                <!-- how clients reach mitmproxy -->
                 <StackPanel Orientation="Horizontal" Margin="0,2">
-                <TextBlock Text="Mode" VerticalAlignment="Center" Margin="2,0,6,0"
-                           Foreground="{StaticResource MutedTextBrush}" />
+                <TextBlock Text="Proxy" Style="{StaticResource GroupCaption}" />
                 <ComboBox x:Name="ModeBox" AutomationProperties.Name="Mode" Width="128" Margin="0,0,4,0"
                           VerticalAlignment="Center" ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}"
                           IsEnabled="{Binding CanChangeMode}"
-                          ToolTip="Proxy mode. Changing it while the proxy runs restarts the proxy in the new mode" />
+                          ToolTip="Proxy mode (how clients reach mitmproxy). Changing it while the proxy runs restarts the proxy in the new mode" />
                 <Grid Width="250" Margin="0,0,6,0" VerticalAlignment="Center"
                       Visibility="{Binding IsModeArgumentVisible, Converter={StaticResource BoolToVis}}">
                     <TextBox x:Name="ModeArgBox" AutomationProperties.Name="Mode argument"
@@ -233,15 +261,10 @@
                         <TextBlock Style="{StaticResource ToolLabel}" Text="Stop" />
                     </StackPanel>
                 </Button>
-                <Button Style="{StaticResource ToolButton}" x:Name="SettingsButton" AutomationProperties.Name="Settings" Click="Settings_Click" ToolTip="Settings (Ctrl+,)">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE713;" />
-                        <TextBlock Style="{StaticResource ToolLabel}" Text="Settings" />
-                    </StackPanel>
-                </Button>
                 <ToggleButton Style="{StaticResource ToolToggle}" x:Name="SystemProxyToggle"
                               AutomationProperties.Name="System Proxy" IsChecked="{Binding SystemProxyEnabled}"
-                              ToolTip="While the proxy is running, point the Windows proxy settings to this app">
+                              Visibility="{Binding SupportsSystemProxy, Converter={StaticResource BoolToVis}}"
+                              ToolTip="{Binding SystemProxyToolTip}">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE774;" />
                         <TextBlock Style="{StaticResource ToolLabel}" Text="System Proxy" />
@@ -250,7 +273,7 @@
                 <Button Style="{StaticResource ToolButton}" x:Name="WireGuardButton"
                         AutomationProperties.Name="WireGuard Config" Click="WireGuard_Click"
                         Visibility="{Binding IsWireGuardActive, Converter={StaticResource BoolToVis}}"
-                        ToolTip="Connection settings for WireGuard clients (WSL, phones, …)">
+                        ToolTip="WireGuard mode: configuration for clients that connect to mitmproxy (WSL, phones, …)">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE71B;" />
                         <TextBlock Style="{StaticResource ToolLabel}" Text="WireGuard Config" />
@@ -259,19 +282,72 @@
                 <Border Style="{StaticResource ToolSeparator}" />
                 </StackPanel>
 
+                <!-- how mitmproxy's own connections leave this PC -->
                 <StackPanel Orientation="Horizontal" Margin="0,2">
+                <TextBlock Text="Outbound" Style="{StaticResource GroupCaption}" />
+                <ToggleButton Style="{StaticResource ToolToggle}" x:Name="OutboundToggle"
+                              AutomationProperties.Name="Outbound" IsChecked="{Binding OutboundEnabled}"
+                              IsEnabled="{Binding HasOutboundTarget}" ToolTip="{Binding OutboundToolTip}"
+                              ToolTipService.ShowOnDisabled="True">
+                    <!-- off: "Direct" (mitmproxy connects directly); on: the route in use -->
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock>
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+                                    <Setter Property="Text" Value="&#xE774;" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Value="True">
+                                            <Setter Property="Text" Value="{Binding OutboundIcon}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock>
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource ToolLabel}">
+                                    <Setter Property="Text" Value="Direct" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Value="True">
+                                            <Setter Property="Text" Value="{Binding OutboundLabel}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </ToggleButton>
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE7BA;" Foreground="{StaticResource ErrorTextBrush}"
+                           Margin="0,0,6,0" ToolTip="{Binding OutboundError}"
+                           Visibility="{Binding OutboundError, Converter={StaticResource NonEmptyToVisible}}" />
+                <Border Style="{StaticResource ToolSeparator}" />
+                </StackPanel>
+
+                <!-- the User-Agent sent to servers -->
+                <StackPanel Orientation="Horizontal" Margin="0,2">
+                <TextBlock Text="User-Agent" Style="{StaticResource GroupCaption}" />
+                <ComboBox x:Name="UserAgentBox" AutomationProperties.Name="User-Agent" Width="170" Margin="0,0,4,0"
+                          VerticalAlignment="Center" ItemsSource="{Binding UserAgentPresets}"
+                          DisplayMemberPath="Name" SelectedValuePath="Key" SelectedValue="{Binding UserAgentPreset}"
+                          ToolTip="{Binding UserAgentToolTip}" />
+                <Border Style="{StaticResource ToolSeparator}" />
+                </StackPanel>
+
+                <!-- requests answered locally with 403 -->
+                <StackPanel Orientation="Horizontal" Margin="0,2">
+                <TextBlock Text="Block" Style="{StaticResource GroupCaption}" />
                 <ToggleButton Style="{StaticResource ToolToggle}" x:Name="BlockToggle" AutomationProperties.Name="Block"
                               IsChecked="{Binding BlockEnabled}" ToolTip="{Binding BlockToolTip}">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE733;" Foreground="{StaticResource ErrorTextBrush}" />
-                        <TextBlock Style="{StaticResource ToolLabel}" Text="Block" />
+                        <TextBlock Style="{StaticResource ToggleStateLabel}" />
                     </StackPanel>
                 </ToggleButton>
                 <Button Style="{StaticResource ToolButton}" x:Name="BlockListButton" AutomationProperties.Name="Block List"
                         Click="BlockList_Click" ToolTip="Edit the URLs, hosts and patterns to block">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE70F;" />
-                        <TextBlock Style="{StaticResource ToolLabel}" Text="Block List…" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Edit List…" />
                     </StackPanel>
                 </Button>
                 <TextBlock Style="{StaticResource Icon}" Text="&#xE7BA;" Foreground="{StaticResource ErrorTextBrush}"
@@ -280,12 +356,14 @@
                 <Border Style="{StaticResource ToolSeparator}" />
                 </StackPanel>
 
+                <!-- pause and edit traffic -->
                 <StackPanel Orientation="Horizontal" Margin="0,2">
+                <TextBlock Text="Intercept" Style="{StaticResource GroupCaption}" />
                 <ToggleButton Style="{StaticResource ToolToggle}" x:Name="InterceptToggle" AutomationProperties.Name="Intercept" IsChecked="{Binding InterceptEnabled}"
-                              ToolTip="Pause matching traffic so that it can be edited">
+                              ToolTip="Hold requests / responses that match the condition (like a breakpoint) so that you can inspect and edit them before they continue">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE769;" />
-                        <TextBlock Style="{StaticResource ToolLabel}" Text="Intercept" />
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE91F;" FontSize="11" Foreground="{StaticResource WarnTextBrush}" />
+                        <TextBlock Style="{StaticResource ToggleStateLabel}" />
                     </StackPanel>
                 </ToggleButton>
                 <Grid Width="260" VerticalAlignment="Center" Margin="0,0,4,0">
@@ -317,7 +395,9 @@
                 <Border Style="{StaticResource ToolSeparator}" />
                 </StackPanel>
 
+                <!-- the flow list -->
                 <StackPanel Orientation="Horizontal" Margin="0,2">
+                <TextBlock Text="Flows" Style="{StaticResource GroupCaption}" />
                 <Button Style="{StaticResource ToolButton}" x:Name="OpenButton" AutomationProperties.Name="Open" Click="Open_Click" ToolTip="Open a flow file (Ctrl+O)">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;" />
@@ -334,6 +414,13 @@
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" />
                         <TextBlock Style="{StaticResource ToolLabel}" Text="Clear" />
+                    </StackPanel>
+                </Button>
+                <Border Style="{StaticResource ToolSeparator}" />
+                <Button Style="{StaticResource ToolButton}" x:Name="SettingsButton" AutomationProperties.Name="Settings" Click="Settings_Click" ToolTip="Settings (Ctrl+,)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE713;" />
+                        <TextBlock Style="{StaticResource ToolLabel}" Text="Settings" />
                     </StackPanel>
                 </Button>
                 </StackPanel>
@@ -390,6 +477,9 @@
                     <TextBlock Text="{Binding ListenText}" Margin="12,0,0,0" FontFamily="{StaticResource MonoFont}" />
                     <TextBlock Text="System proxy ON" Margin="12,0,0,0" Foreground="{StaticResource SuccessBrush}"
                                Visibility="{Binding SystemProxyActive, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Text="{Binding OutboundStatusText}" Margin="12,0,0,0" FontFamily="{StaticResource MonoFont}"
+                               Foreground="{StaticResource ReplayTextBrush}"
+                               Visibility="{Binding OutboundStatusText, Converter={StaticResource NonEmptyToVisible}}" />
                     <TextBlock Text="{Binding StatusMessage}" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"
                                Foreground="{StaticResource MutedTextBrush}" />
                 </StackPanel>

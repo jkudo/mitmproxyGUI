@@ -20,3 +20,6 @@ __pycache__/
 *.mitm
 *.har
 Thumbs.db
+
+# local test environment (VPN configs, credentials) - never commit
+testenv/

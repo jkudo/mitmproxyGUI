@@ -10,6 +10,7 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
 using MitmproxyGui.Backend;
+using MitmproxyGui.OpenVpn;
 using MitmproxyGui.Services;
 
 namespace MitmproxyGui.ViewModels;
@@ -73,6 +74,10 @@ public sealed partial class MainViewModel : ObservableObject
     private string _interceptFilter;
     private string? _interceptFilterError;
     private string? _blockListError;
+    private string? _outboundError;
+    private VpnTunnel? _vpn;
+    private string? _vpnSignature;
+    private readonly Dispatcher _dispatcher;
     private string _runningMode = "";
     private string _runningListen = "";
 
@@ -83,6 +88,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         Settings = settings;
         _interceptFilter = settings.InterceptFilter;
+        _dispatcher = Dispatcher.CurrentDispatcher;
 
         FlowsView = new ListCollectionView(Flows) { Filter = FilterPredicate, IsLiveFiltering = true };
         FlowsView.LiveFilteringProperties.Add(nameof(FlowItem.ViewMatch));
@@ -148,6 +154,7 @@ public sealed partial class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(ListenText));
             OnPropertyChanged(nameof(WindowTitle));
             OnPropertyChanged(nameof(IsWireGuardActive));
+            OnPropertyChanged(nameof(OutboundStatusText));
             CommandManager.InvalidateRequerySuggested();
         }
     }
@@ -257,6 +264,7 @@ public sealed partial class MainViewModel : ObservableObject
         Settings.ModeArguments[Settings.Mode.Trim()] = Settings.ModeArgument;
         RaiseModeProperties();
         OnPropertyChanged(nameof(BlockToolTip));
+        RaiseOutboundProperties();
     }
 
     private void RaiseModeProperties()
@@ -265,6 +273,8 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(ModeArgument));
         OnPropertyChanged(nameof(IsModeArgumentVisible));
         OnPropertyChanged(nameof(ModeArgumentHint));
+        OnPropertyChanged(nameof(SupportsSystemProxy));
+        OnPropertyChanged(nameof(SystemProxyToolTip));
     }
 
     /// <summary>upstream / reverse cannot start without a URL (tells the user).</summary>
@@ -454,13 +464,158 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     public string BlockToolTip =>
-        $"Answer requests that match the block list with 403 ({Settings.BlockRuleCount} rules)";
+        $"Answer requests that match the block list locally ({Settings.BlockRuleCount} rules, default answer: {Settings.BlockResponse})";
 
     /// <summary>Errors of the last block-list update (invalid lines), or null.</summary>
     public string? BlockListError
     {
         get => _blockListError;
         private set => SetProperty(ref _blockListError, value);
+    }
+
+    // ------------------------------------------------------------------
+    // User-Agent override (toolbar selector)
+    // ------------------------------------------------------------------
+
+    public IReadOnlyList<UserAgentPreset> UserAgentPresets => UserAgents.Presets;
+
+    /// <summary>Key of the selected preset; applied immediately.</summary>
+    public string UserAgentPreset
+    {
+        get => Settings.UserAgentPreset;
+        set
+        {
+            value ??= "";
+            if (Settings.UserAgentPreset == value) return;
+            Settings.UserAgentPreset = value;
+            Settings.Save();
+            RaiseUserAgentProperties();
+            _ = PushUserAgentAsync(announce: true);
+        }
+    }
+
+    public string UserAgentToolTip => Settings.UserAgentValue is { } ua
+        ? "Requests are sent with this User-Agent (client hints Sec-CH-UA* are removed):\n" + ua
+        : Settings.UserAgentPreset == UserAgents.CustomKey
+            ? "The custom User-Agent is empty — set it in Settings → User-Agent. Requests keep their own User-Agent."
+            : "Requests keep their own User-Agent. Choose a preset to send another one.";
+
+    private void RaiseUserAgentProperties()
+    {
+        OnPropertyChanged(nameof(UserAgentPreset));
+        OnPropertyChanged(nameof(UserAgentToolTip));
+    }
+
+    /// <summary>Sends the current User-Agent override to the backend.</summary>
+    public async Task PushUserAgentAsync(bool announce = false)
+    {
+        RaiseUserAgentProperties();
+        var session = _session;
+        if (session is not { IsConnected: true }) return;
+        try
+        {
+            await session.RequestAsync("set_user_agent", new() { ["user_agent"] = Settings.UserAgentValue ?? "" });
+            if (announce)
+            {
+                StatusMessage = Settings.UserAgentValue is { } ua
+                    ? "User-Agent for requests: " + UserAgents.Presets.First(p => p.Key == Settings.UserAgentPreset).Name
+                    : "User-Agent: requests keep their own";
+            }
+        }
+        catch (BackendCommandException ex)
+        {
+            AppendLog("User-Agent: " + ex.Message);
+            StatusMessage = "User-Agent: " + ex.Message;
+        }
+    }
+
+    /// <summary>Route mitmproxy's outgoing connections through the configured proxy or OpenVPN.</summary>
+    public bool OutboundEnabled
+    {
+        get => Settings.OutboundEnabled;
+        set
+        {
+            if (Settings.OutboundEnabled == value) return;
+            Settings.OutboundEnabled = value && HasOutboundTarget;
+            Settings.Save();
+            RaiseOutboundProperties();
+            _ = ApplyOutboundAsync();
+        }
+    }
+
+    public bool HasOutboundTarget => Settings.HasOutboundTarget;
+
+    /// <summary>Toolbar label of the outbound toggle (shown after an "Outbound" caption).</summary>
+    public string OutboundLabel => Settings.IsOpenVpnOutbound ? "OpenVPN" : "HTTP Proxy";
+
+    /// <summary>Lock icon for the VPN, globe-with-arrow for an HTTP proxy.</summary>
+    public string OutboundIcon => Settings.IsOpenVpnOutbound ? "" : "";
+
+    public string OutboundMenuHeader => Settings.IsOpenVpnOutbound
+        ? "Send Through OpenVPN"
+        : "Send Through HTTP Proxy";
+
+    public string OutboundToolTip => !HasOutboundTarget
+        ? "Configure the outbound route first: Outbound → Outbound Settings…"
+        : Settings.IsOpenVpnOutbound
+            ? $"Send mitmproxy's outgoing connections through the built-in OpenVPN client ({Path.GetFileName(Settings.OpenVpnConfigPath.Trim())})"
+            : $"Send mitmproxy's outgoing connections through {Settings.OutboundUrl.Trim()} (Outbound → Outbound Settings…)";
+
+    /// <summary>State of the built-in OpenVPN client (Settings → Outbound tab).</summary>
+    public string OpenVpnStateText
+    {
+        get
+        {
+            var vpn = _vpn;
+            if (vpn is null)
+                return Settings.OutboundEnabled && Settings.IsOpenVpnOutbound ? "starting…" : "not in use";
+            return vpn.State switch
+            {
+                VpnState.Connected => "connected — " + vpn.Detail,
+                VpnState.Connecting => "connecting…" + (vpn.Detail is { } d ? " (" + d + ")" : ""),
+                VpnState.Reconnecting => "reconnecting — " + vpn.Detail,
+                VpnState.Failed => "failed — " + vpn.Detail,
+                _ => "stopped",
+            };
+        }
+    }
+
+
+    /// <summary>Status bar text while connections are routed through the outbound proxy / OpenVPN.</summary>
+    public string? OutboundStatusText
+    {
+        get
+        {
+            if (!Settings.OutboundEnabled || !HasOutboundTarget) return null;
+            if (!Settings.IsOpenVpnOutbound) return IsBackendReady ? "via " + Settings.OutboundUrl.Trim() : null;
+            var vpn = _vpn;
+            return vpn?.State switch
+            {
+                VpnState.Connected => "via OpenVPN " + vpn.Detail,
+                VpnState.Connecting => "OpenVPN connecting… (outgoing connections wait)",
+                VpnState.Reconnecting => "OpenVPN reconnecting — outgoing connections are blocked",
+                VpnState.Failed => "OpenVPN failed — outgoing connections are blocked",
+                _ => "OpenVPN not running — outgoing connections are blocked",
+            };
+        }
+    }
+
+    public string? OutboundError
+    {
+        get => _outboundError;
+        private set => SetProperty(ref _outboundError, value);
+    }
+
+    private void RaiseOutboundProperties()
+    {
+        OnPropertyChanged(nameof(OutboundEnabled));
+        OnPropertyChanged(nameof(HasOutboundTarget));
+        OnPropertyChanged(nameof(OutboundLabel));
+        OnPropertyChanged(nameof(OutboundIcon));
+        OnPropertyChanged(nameof(OutboundMenuHeader));
+        OnPropertyChanged(nameof(OutboundToolTip));
+        OnPropertyChanged(nameof(OutboundStatusText));
+        OnPropertyChanged(nameof(OpenVpnStateText));
     }
 
     public bool AutoScroll
@@ -507,6 +662,21 @@ public sealed partial class MainViewModel : ObservableObject
         get => _systemProxyActive;
         private set => SetProperty(ref _systemProxyActive, value);
     }
+
+    /// <summary>The selected mode can be used through the Windows proxy settings (regular / upstream).</summary>
+    public bool SupportsSystemProxy => Settings.SupportsSystemProxy;
+
+    public string SystemProxyToolTip => Settings.SupportsSystemProxy
+        ? "While the proxy is running, point the Windows proxy settings to this app"
+        : $"Not used in {Mode} mode: " + Mode switch
+        {
+            "local" => "local mode captures the traffic of processes directly",
+            "wireguard" => "clients connect through WireGuard",
+            "transparent" => "traffic is redirected to mitmproxy without proxy settings",
+            "reverse" => "clients connect to mitmproxy as if it were the server",
+            "socks5" => "Windows proxy settings only offer SOCKS4; set the SOCKS5 proxy in each app",
+            _ => "this mode does not use proxy settings",
+        };
 
     // ------------------------------------------------------------------
     // lifecycle
@@ -601,6 +771,12 @@ public sealed partial class MainViewModel : ObservableObject
         _session = null;
         if (session is not null)
             await session.StopAsync(TimeSpan.FromSeconds(3));
+        var vpn = _vpn;
+        _vpn = null;
+        if (vpn is not null)
+        {
+            try { await vpn.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3)); } catch (Exception) { }
+        }
         TryDelete(AppPaths.SnapshotFile);
         Settings.Save();
     }
@@ -643,6 +819,11 @@ public sealed partial class MainViewModel : ObservableObject
             args.Add(script);
         }
         args.AddRange(["-s", addonPath, "--set", "flow_detail=0"]);
+        if (s.OutboundEnabled && s.HasOutboundTarget)
+        {
+            // the outbound route is chosen per request, before the server connection is opened
+            args.AddRange(["--set", "connection_strategy=lazy"]);
+        }
         if (proxy)
         {
             if (!string.IsNullOrWhiteSpace(s.ListenHost))
@@ -655,7 +836,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (s.ModeSpec != "regular")
             {
                 args.Add("--mode");
-                args.Add(s.ModeSpec);
+                args.Add(BackendModeSpec(s));
             }
         }
         else
@@ -673,6 +854,20 @@ public sealed partial class MainViewModel : ObservableObject
         }
         args.AddRange(HttpFormat.SplitArgs(s.ExtraArgs));
         return args;
+    }
+
+    /// <summary>
+    /// The --mode value given to mitmdump. Local mode never captures this app itself: the built-in
+    /// OpenVPN client's UDP packets would otherwise be relayed by mitmproxy, which breaks the tunnel
+    /// (replies arrive from mitmproxy's address instead of the VPN server's). "Capture all" and
+    /// exclusion lists get "!&lt;pid of this app&gt;"; an inclusion list does not contain it anyway.
+    /// </summary>
+    private static string BackendModeSpec(AppSettings s)
+    {
+        if (s.Mode.Trim() != "local") return s.ModeSpec;
+        var items = s.ModeArgument.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (items.Length > 0 && !items.All(i => i.StartsWith('!'))) return s.ModeSpec;
+        return "local:" + string.Join(",", items.Append("!" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture)));
     }
 
     private async Task<bool> LaunchAsync(bool proxy, string? snapshot)
@@ -719,7 +914,12 @@ public sealed partial class MainViewModel : ObservableObject
         {
             session.Start(new BackendLaunchOptions(exe, args, Settings.BodyLimitKb * 1024L, Settings.MaxFlows,
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                new Dictionary<string, string> { ["MITMGUI_BLOCKLIST_FILE"] = WriteBlockListFile() }));
+                new Dictionary<string, string>
+                {
+                    ["MITMGUI_BLOCKLIST_FILE"] = WriteBlockListFile(),
+                    ["MITMGUI_OUTBOUND_FILE"] = WriteOutboundFile(),
+                    ["MITMGUI_USER_AGENT"] = Settings.UserAgentValue ?? "",
+                }));
         }
         catch (Exception ex)
         {
@@ -750,6 +950,8 @@ public sealed partial class MainViewModel : ObservableObject
         {
             await PushInterceptAsync();
             await PushBlockListAsync(); // already active from the file; this reports invalid lines
+            await PushOutboundAsync();  // adds the password, which is not written to the file
+            await PushUserAgentAsync();
             if (snapshot is not null && File.Exists(snapshot) && _byId.Count > 0)
             {
                 var data = await session.RequestAsync("load", new()
@@ -777,7 +979,7 @@ public sealed partial class MainViewModel : ObservableObject
             _runningMode = Settings.Mode.Trim();
             _runningListen = $"{DisplayListenHost}:{Settings.ListenPort}  [{Settings.ModeSpec}]";
             State = BackendState.Running;
-            if (Settings.SetSystemProxy)
+            if (Settings.SetSystemProxy && Settings.SupportsSystemProxy)
                 ApplySystemProxy();
             StatusMessage = IsWireGuardActive
                 ? "WireGuard server started — click \"WireGuard Config\" in the toolbar to get the client configuration"
@@ -1123,6 +1325,143 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     // ------------------------------------------------------------------
+    // outbound proxy
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// The proxy mitmproxy chains to: the configured URL, or the local proxy of the built-in OpenVPN
+    /// tunnel (which answers 502 while the tunnel is down, so nothing goes out directly).
+    /// </summary>
+    private (bool Enabled, string Url, string Username, string Password) OutboundRoute()
+    {
+        SyncVpnTunnel();
+        if (Settings.IsOpenVpnOutbound)
+        {
+            var vpn = _vpn;
+            return vpn is null
+                ? (false, "", "", "")
+                : (true, $"http://127.0.0.1:{vpn.ProxyPort}", "", "");
+        }
+        return (Settings.OutboundEnabled && HasOutboundTarget, Settings.OutboundUrl.Trim(),
+                Settings.OutboundUsername.Trim(), Settings.OutboundPassword);
+    }
+
+    /// <summary>Launch-time settings for the backend; the password is never written to disk here.</summary>
+    private string WriteOutboundFile()
+    {
+        var path = AppPaths.OutboundFile;
+        var route = OutboundRoute();
+        try
+        {
+            Directory.CreateDirectory(AppPaths.DataDir);
+            File.WriteAllText(path, JsonSerializer.Serialize(new Dictionary<string, object>
+            {
+                ["enabled"] = route.Enabled,
+                ["url"] = route.Url,
+                ["username"] = route.Username,
+                ["bypass"] = Settings.OutboundBypassList(),
+            }));
+        }
+        catch (Exception ex)
+        {
+            AppendLog("Cannot write the outbound proxy file: " + ex.Message);
+        }
+        return path;
+    }
+
+    /// <summary>Applies the current outbound settings to the running backend (no restart).</summary>
+    public async Task ApplyOutboundAsync()
+    {
+        WriteOutboundFile();
+        RaiseOutboundProperties();
+        await PushOutboundAsync();
+        if (OutboundError is null && IsBackendReady)
+        {
+            StatusMessage = !Settings.OutboundEnabled
+                ? "Outbound route off — mitmproxy connects directly"
+                : Settings.IsOpenVpnOutbound
+                    ? "Outgoing connections now go through the OpenVPN tunnel"
+                    : "Outgoing connections now go through " + Settings.OutboundUrl.Trim();
+        }
+    }
+
+    private async Task PushOutboundAsync()
+    {
+        var session = _session;
+        if (session is not { IsConnected: true }) return;
+        var route = OutboundRoute();
+        try
+        {
+            await session.RequestAsync("set_outbound_proxy", new()
+            {
+                ["enabled"] = route.Enabled,
+                ["url"] = route.Url,
+                ["username"] = route.Username,
+                ["password"] = route.Password,
+                ["bypass"] = Settings.OutboundBypassList(),
+            });
+            if (!Settings.IsOpenVpnOutbound || _vpn?.State != VpnState.Failed) OutboundError = null;
+        }
+        catch (BackendCommandException ex)
+        {
+            OutboundError = ex.Message;
+            AppendLog("Outbound proxy: " + ex.Message);
+            StatusMessage = "Outbound proxy: " + ex.Message;
+        }
+    }
+
+    /// <summary>Starts, replaces or stops the built-in OpenVPN tunnel so that it matches the settings.</summary>
+    private void SyncVpnTunnel()
+    {
+        var path = Settings.OpenVpnConfigPath.Trim();
+        bool wanted = !_shuttingDown && Settings.OutboundEnabled && Settings.IsOpenVpnOutbound && path.Length > 0;
+        string signature = wanted
+            ? $"{path}|{Settings.OpenVpnUsername.Trim()}|{Settings.OpenVpnPasswordProtected}"
+            : "";
+        if (_vpn is { } old && (!wanted || signature != _vpnSignature))
+        {
+            _vpn = null;
+            _vpnSignature = null;
+            AppendLog("OpenVPN: disconnecting");
+            _ = old.DisposeAsync().AsTask();
+        }
+        if (!wanted || _vpn is not null) return;
+
+        var tunnel = new VpnTunnel(
+            () => OvpnConfig.Parse(File.ReadAllText(path)),
+            Settings.OpenVpnUsername.Trim(),
+            Settings.OpenVpnPassword,
+            message => _dispatcher.InvokeAsync(() => AppendLog(message)));
+        tunnel.StateChanged += () => _dispatcher.InvokeAsync(() => OnVpnStateChanged(tunnel));
+        _vpn = tunnel;
+        _vpnSignature = signature;
+        AppendLog($"OpenVPN: connecting with {Path.GetFileName(path)} (local proxy 127.0.0.1:{tunnel.ProxyPort})");
+        tunnel.Start();
+    }
+
+    private void OnVpnStateChanged(VpnTunnel tunnel)
+    {
+        if (tunnel != _vpn) return;
+        switch (tunnel.State)
+        {
+            case VpnState.Connected:
+                OutboundError = null;
+                StatusMessage = "OpenVPN connected: " + tunnel.Detail;
+                AppendLog(StatusMessage);
+                break;
+            case VpnState.Failed:
+                OutboundError = "OpenVPN: " + tunnel.Detail;
+                StatusMessage = OutboundError + " — outgoing connections are blocked";
+                AppendLog(StatusMessage);
+                break;
+            case VpnState.Reconnecting or VpnState.Connecting when tunnel.Detail is not null:
+                AppendLog("OpenVPN: " + tunnel.Detail);
+                break;
+        }
+        RaiseOutboundProperties();
+    }
+
+    // ------------------------------------------------------------------
     // block list
     // ------------------------------------------------------------------
 
@@ -1132,11 +1471,7 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             Directory.CreateDirectory(AppPaths.DataDir);
-            File.WriteAllText(path, JsonSerializer.Serialize(new Dictionary<string, object>
-            {
-                ["enabled"] = Settings.BlockEnabled,
-                ["rules"] = Settings.BlockRuleLines(),
-            }));
+            File.WriteAllText(path, JsonSerializer.Serialize(BlockListPayload()));
         }
         catch (Exception ex)
         {
@@ -1145,11 +1480,22 @@ public sealed partial class MainViewModel : ObservableObject
         return path;
     }
 
+    private Dictionary<string, object?> BlockListPayload() => new()
+    {
+        ["enabled"] = Settings.BlockEnabled,
+        ["rules"] = Settings.BlockRuleLines(),
+        ["response"] = Settings.BlockResponse.Trim(),
+        ["refuse_connect"] = Settings.BlockRefuseConnect,
+    };
+
     /// <summary>Saves and applies the block list. Returns the invalid lines (empty = all valid).</summary>
-    public async Task<IReadOnlyList<string>> ApplyBlockListAsync(bool enabled, string rules)
+    public async Task<IReadOnlyList<string>> ApplyBlockListAsync(bool enabled, string rules,
+        string? defaultResponse = null, bool? refuseConnect = null)
     {
         Settings.BlockEnabled = enabled;
         Settings.BlockRules = rules;
+        if (defaultResponse is not null) Settings.BlockResponse = defaultResponse.Trim().Length > 0 ? defaultResponse.Trim() : "403";
+        if (refuseConnect is not null) Settings.BlockRefuseConnect = refuseConnect.Value;
         Settings.Save();
         WriteBlockListFile();
         OnPropertyChanged(nameof(BlockEnabled));
@@ -1180,11 +1526,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (session is not { IsConnected: true }) return [];
         try
         {
-            var data = await session.RequestAsync("set_blocklist", new()
-            {
-                ["enabled"] = Settings.BlockEnabled,
-                ["rules"] = Settings.BlockRuleLines(),
-            });
+            var data = await session.RequestAsync("set_blocklist", BlockListPayload());
             var errors = new List<string>();
             if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("errors", out var arr) &&
                 arr.ValueKind == JsonValueKind.Array)
@@ -1395,7 +1737,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void ApplySystemProxy()
     {
-        if (!Settings.IsExplicitProxyMode)
+        if (!Settings.SupportsSystemProxy)
         {
             AppendLog($"The system proxy is not used in '{Settings.Mode}' mode");
             return;
@@ -1407,8 +1749,7 @@ public sealed partial class MainViewModel : ObservableObject
                 Settings.SavedSystemProxy = SystemProxy.Capture();
                 Settings.Save();
             }
-            var hostPort = $"{ConnectHost}:{Settings.ListenPort}";
-            var server = Settings.Mode.Trim() == "socks5" ? $"socks={hostPort}" : hostPort;
+            var server = $"{ConnectHost}:{Settings.ListenPort}";
             SystemProxy.Enable(server, Settings.ProxyBypass);
             SystemProxyActive = true;
             AppendLog($"System proxy set to {server}");

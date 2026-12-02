@@ -14,7 +14,7 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <Product>mitmproxy GUI</Product>
     <Description>Windows native GUI for mitmproxy</Description>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <!-- WPF Fluent theme (ThemeMode) is still marked experimental -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
     <SatelliteResourceLanguages>ja;en</SatelliteResourceLanguages>
@@ -24,6 +24,10 @@
     <EmbeddedResource Include="Backend\mitmgui_bridge.py" LogicalName="MitmproxyGui.Backend.mitmgui_bridge.py" />
     <EmbeddedResource Include="Backend\sample_addon.py" LogicalName="MitmproxyGui.Backend.sample_addon.py" />
     <Resource Include="Assets\app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MitmproxyGui.OpenVpn\MitmproxyGui.OpenVpn.csproj" />
   </ItemGroup>
 
 </Project>

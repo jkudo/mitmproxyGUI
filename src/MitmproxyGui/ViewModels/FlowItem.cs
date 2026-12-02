@@ -210,6 +210,8 @@ public sealed class FlowItem : ObservableObject
             return;
         }
         sb.AppendLine($"  Address          : {c.Address ?? "-"}");
+        if (isServer && c.Via is not null)
+            sb.AppendLine($"  Via proxy        : {c.Via}");
         if (isServer && c.Peer is not null && c.Peer != c.Address)
             sb.AppendLine($"  Peer IP          : {c.Peer}");
         sb.AppendLine($"  TLS              : {(c.Tls ? $"{c.TlsVersion}  {c.Cipher}" : "none")}");

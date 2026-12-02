@@ -536,19 +536,31 @@ public partial class MainWindow : Window
     // settings
     // ------------------------------------------------------------------
 
-    private async void Settings_Click(object sender, RoutedEventArgs e)
+    private async void Settings_Click(object sender, RoutedEventArgs e) => await ShowSettingsAsync(null);
+
+    /// <summary>Outbound → Outbound Settings…: the Settings window on its Outbound tab.</summary>
+    private async void OutboundSettings_Click(object sender, RoutedEventArgs e) => await ShowSettingsAsync("Outbound");
+
+    private async Task ShowSettingsAsync(string? tab)
     {
         var before = _vm.Settings.Clone();
-        var dialog = new SettingsWindow(_vm.Settings) { Owner = this };
+        var dialog = new SettingsWindow(_vm.Settings, _vm, tab) { Owner = this };
         if (dialog.ShowDialog() != true) return;
         var after = dialog.Result;
         _vm.Settings.CopyEditableFrom(after);
+        _vm.Settings.CopyOutboundFrom(after);
         _vm.NotifySettingsChanged();
         _vm.Settings.Save();
         if (before.Theme != after.Theme)
             App.ApplyTheme(after.Theme);
         if (SettingsWindow.NeedsBackendRestart(before, after) || !_vm.IsBackendReady)
             await _vm.RestartBackendAsync(confirmMode: before.Mode != after.Mode || before.ModeArgument != after.ModeArgument);
+        // Applied live as well: the restart may not have happened (e.g. the local-mode
+        // confirmation was declined), and sending the values twice is harmless.
+        if (SettingsWindow.OutboundChanged(before, after))
+            await _vm.ApplyOutboundAsync();
+        if (before.UserAgentCustom != after.UserAgentCustom)
+            await _vm.PushUserAgentAsync();
     }
 
     // ------------------------------------------------------------------

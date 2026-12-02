@@ -21,15 +21,6 @@ public static class WireGuardConfigText
         return null;
     }
 
-    /// <summary>Port part of the Endpoint ("host:port" or "[v6]:port").</summary>
-    public static string? EndpointPort(string conf)
-    {
-        var endpoint = GetValue(conf, "Endpoint");
-        if (endpoint is null) return null;
-        var colon = endpoint.LastIndexOf(':');
-        return colon >= 0 && colon < endpoint.Length - 1 ? endpoint[(colon + 1)..] : null;
-    }
-
     /// <summary>Replaces Endpoint / AllowedIPs and optionally drops the DNS line.</summary>
     public static string Transform(string conf, string? endpoint, string? allowedIps, bool includeDns)
     {
