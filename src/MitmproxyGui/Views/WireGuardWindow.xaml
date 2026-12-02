@@ -37,9 +37,8 @@
             <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal">
                 <CheckBox x:Name="DnsBox" Content="Include the DNS line (mitmproxy resolves names)" VerticalAlignment="Center"
                           Checked="Option_Changed" Unchecked="Option_Changed" />
-                <Button Content="For WSL" Margin="16,0,0,0" Padding="10,4" Click="WslPreset_Click"
-                        ToolTip="Use 127.0.0.1 as the endpoint and drop the DNS line" />
-                <Button Content="Reset" Margin="6,0,0,0" Padding="10,4" Click="Reset_Click" />
+                <Button Content="Reset" Margin="16,0,0,0" Padding="10,4" Click="Reset_Click"
+                        ToolTip="Undo the changes to Endpoint / AllowedIPs / DNS" />
             </StackPanel>
         </Grid>
 
@@ -50,7 +49,7 @@
                 <Button Content="Save to File…" MinWidth="110" Margin="6,0,0,0" Click="Save_Click" />
                 <Button x:Name="CopyWslButton" Content="Copy WSL Commands" MinWidth="150" Margin="6,0,0,0"
                         Click="CopyWsl_Click"
-                        ToolTip="Paste into bash in WSL: creates the config file, trusts the CA and brings the tunnel up" />
+                        ToolTip="For WSL: paste into bash. Creates the config file (without the DNS line, which wg-quick cannot apply in WSL), trusts the mitmproxy CA and brings the tunnel up" />
                 <Button Content="Close" MinWidth="90" Margin="6,0,0,0" IsCancel="True" />
             </StackPanel>
             <TextBlock x:Name="StatusText" VerticalAlignment="Center" Foreground="{StaticResource SuccessBrush}"

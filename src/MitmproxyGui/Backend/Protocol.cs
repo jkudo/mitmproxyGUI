@@ -114,6 +114,9 @@ public sealed class ConnDto
     public double? TimestampTcpSetup { get; set; }
     public double? TimestampTlsSetup { get; set; }
     public double? TimestampEnd { get; set; }
+
+    /// <summary>Server connections only: proxy the connection was routed through.</summary>
+    public string? Via { get; set; }
 }
 
 public sealed class WebSocketDto

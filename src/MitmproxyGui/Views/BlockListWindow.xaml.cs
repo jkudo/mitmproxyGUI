@@ -14,8 +14,9 @@ public partial class BlockListWindow : Window
     {
         InitializeComponent();
         _vm = vm;
-        EnabledBox.IsChecked = vm.Settings.BlockEnabled;
         RulesBox.Text = vm.Settings.BlockRules;
+        ResponseBox.Text = vm.Settings.BlockResponse;
+        RefuseConnectBox.IsChecked = vm.Settings.BlockRefuseConnect;
         if (vm.BlockListError is { } error)
             ShowStatus(error, isError: true);
         Loaded += (_, _) => AddBox.Focus();
@@ -55,18 +56,20 @@ public partial class BlockListWindow : Window
         IsEnabled = false;
         try
         {
-            var errors = await _vm.ApplyBlockListAsync(EnabledBox.IsChecked == true, RulesBox.Text.TrimEnd());
+            // on/off stays as it is (toolbar Block toggle); this window edits the list and the answers
+            var errors = await _vm.ApplyBlockListAsync(_vm.Settings.BlockEnabled, RulesBox.Text.TrimEnd(),
+                ResponseBox.Text, RefuseConnectBox.IsChecked == true);
             if (errors.Count > 0)
             {
-                ShowStatus("Invalid rules (the other rules are active): " + string.Join("; ", errors), isError: true);
+                ShowStatus("Invalid entries (everything else is active): " + string.Join("; ", errors), isError: true);
                 return false;
             }
             var count = _vm.Settings.BlockRuleCount;
             ShowStatus(!_vm.IsBackendReady
                     ? $"Saved {count} rules — they apply when the backend starts"
-                    : EnabledBox.IsChecked == true
+                    : _vm.Settings.BlockEnabled
                         ? $"Blocking is active ({count} rules)"
-                        : $"Saved {count} rules — blocking is disabled",
+                        : $"Saved {count} rules — blocking is off (turn it on with Block in the toolbar)",
                 isError: false);
             return true;
         }

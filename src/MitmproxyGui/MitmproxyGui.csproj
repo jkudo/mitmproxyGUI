@@ -26,4 +26,8 @@
     <Resource Include="Assets\app.ico" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\MitmproxyGui.OpenVpn\MitmproxyGui.OpenVpn.csproj" />
+  </ItemGroup>
+
 </Project>
