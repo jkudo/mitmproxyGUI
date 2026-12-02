@@ -58,16 +58,6 @@ public partial class WireGuardWindow : Window
 
     private void Option_Changed(object sender, RoutedEventArgs e) => Render();
 
-    private void WslPreset_Click(object sender, RoutedEventArgs e)
-    {
-        var port = WireGuardConfigText.EndpointPort(_original) ?? "51820";
-        _loading = true;
-        EndpointBox.Text = "127.0.0.1:" + port;
-        DnsBox.IsChecked = false;
-        _loading = false;
-        Render();
-    }
-
     private void Reset_Click(object sender, RoutedEventArgs e) => Load(_configs[Math.Max(0, ConfigBox.SelectedIndex)]);
 
     private bool TrySetClipboard(string text)

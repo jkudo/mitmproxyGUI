@@ -22,6 +22,8 @@ import ast
 import asyncio
 import base64
 import builtins
+import email.utils
+import fnmatch
 import json
 import logging
 import os
@@ -30,6 +32,7 @@ import sys
 from collections import OrderedDict
 
 from mitmproxy import ctx, flowfilter, http
+from mitmproxy.net import server_spec
 from mitmproxy import io as flowio
 from mitmproxy import version as mitmversion
 
@@ -204,6 +207,74 @@ def _parse_filter(expr: str | None):
     return flt
 
 
+REDIRECT_STATUSES = (301, 302, 303, 307, 308)
+
+
+def _clean_user_agent(value) -> str | None:
+    """A User-Agent override, or None for 'do not change'. Header injection is refused."""
+    text = str(value or "").strip()
+    if any(c in text for c in "\r\n\0"):
+        raise CommandError("the User-Agent must be a single line")
+    return text or None
+
+
+def _apply_user_agent(request: http.Request, user_agent: str) -> None:
+    """Sets the User-Agent and drops the client hints (Sec-CH-UA*), which would still name
+    the real browser and contradict the new User-Agent."""
+    request.headers["User-Agent"] = user_agent
+    for name in {k for k in request.headers.keys() if k.lower().startswith("sec-ch-ua")}:
+        del request.headers[name]
+
+
+class BlockResponse:
+    """
+    The answer a blocked request gets. Nothing in it says that it was blocked.
+
+      403                         status only (standard reason phrase, empty body)
+      503 "Service Unavailable"   status and body ("..." with \\n / \\t escapes, or unquoted text);
+                                  HTML / JSON / text is detected from the first character
+      302 https://example.org/    redirect (301 / 302 / 303 / 307 / 308 with a URL)
+      drop                        close the connection without any answer
+    """
+
+    def __init__(self, text: str) -> None:
+        self.text = (text or "").strip() or "403"
+        self.kill = False
+        self.status = 403
+        self.body = b""
+        self.location: str | None = None
+        if self.text.lower() in ("drop", "kill", "close"):
+            self.kill = True
+            return
+        first, _, rest = self.text.partition(" ")
+        try:
+            self.status = int(first)
+        except ValueError:
+            raise CommandError(f"an answer is a status code (e.g. 404) or 'drop', not '{self.text}'")
+        if not 100 <= self.status <= 599:
+            raise CommandError(f"invalid status code {self.status}")
+        rest = rest.strip()
+        if self.status in REDIRECT_STATUSES and rest and rest[0] not in "\"'":
+            self.location = rest
+            return
+        if len(rest) >= 2 and rest[0] == rest[-1] and rest[0] in "\"'":
+            rest = rest[1:-1].replace("\\n", "\n").replace("\\t", "\t").replace('\\"', '"')
+        self.body = rest.encode("utf-8")
+
+    def make(self) -> http.Response:
+        headers = {"Date": email.utils.formatdate(usegmt=True)}
+        start = self.body.lstrip()[:1]
+        if start == b"<":
+            headers["Content-Type"] = "text/html; charset=utf-8"
+        elif start in (b"{", b"["):
+            headers["Content-Type"] = "application/json"
+        elif self.body:
+            headers["Content-Type"] = "text/plain; charset=utf-8"
+        if self.location:
+            headers["Location"] = self.location
+        return http.Response.make(self.status, self.body, headers)
+
+
 class BlockRule:
     """
     One line of the block list.
@@ -214,6 +285,7 @@ class BlockRule:
       *                          wildcard, e.g. */robots.txt or https://*.example.com/admin*
       ...$                       exact match instead of prefix match
       ~... / py:...              mitmproxy filter / Python expression
+      ... => 404                 this rule's own answer (see BlockResponse)
 
     URL rules are case-insensitive.
     """
@@ -221,6 +293,13 @@ class BlockRule:
     def __init__(self, text: str) -> None:
         self.text = text.strip()
         source = self.text
+        self.response: BlockResponse | None = None
+        arrow = re.search(r"\s=>\s*", source)
+        if arrow:
+            self.response = BlockResponse(source[arrow.end():])
+            source = source[:arrow.start()].strip()
+            if not source:
+                raise CommandError("nothing to block before '=>'")
         self.host: str | None = None
         self.regex: re.Pattern | None = None
         self.with_scheme = False
@@ -279,7 +358,73 @@ def _conn(conn, server: bool) -> dict | None:
         "timestamp_tcp_setup": g("timestamp_tcp_setup"),
         "timestamp_tls_setup": g("timestamp_tls_setup"),
         "timestamp_end": g("timestamp_end"),
+        "via": _spec_text(g("via")) if server else None,
     }
+
+
+def _spec_parts(spec) -> tuple[str, tuple[str, int]]:
+    scheme = getattr(spec, "scheme", None) or spec[0]
+    address = getattr(spec, "address", None) or spec[1]
+    return scheme, (address[0], address[1])
+
+
+def _spec_text(spec) -> str | None:
+    if not spec:
+        return None
+    try:
+        scheme, (host, port) = _spec_parts(spec)
+        return f"{scheme}://{host}:{port}"
+    except Exception:
+        return str(spec)
+
+
+class OutboundProxy:
+    """
+    An HTTP(S) proxy that all server connections are routed through, whatever the
+    proxy mode is (mitmproxy -> outbound proxy -> internet). The route is chosen per
+    server connection by setting ``server_conn.via``, which requires the "lazy"
+    connection strategy. mitmproxy can only chain to HTTP proxies (not SOCKS).
+    """
+
+    def __init__(self, url: str, username: str = "", password: str = "", bypass=()) -> None:
+        url = (url or "").strip()
+        if not url:
+            raise CommandError("the outbound proxy URL is empty")
+        if "://" not in url:
+            url = "http://" + url
+        scheme = url.split("://", 1)[0].lower()
+        if scheme not in ("http", "https"):
+            raise CommandError(
+                f"unsupported outbound proxy scheme '{scheme}': only http:// and https:// proxies can be chained"
+            )
+        try:
+            self.spec = server_spec.parse(url, default_scheme="http")
+        except ValueError as e:
+            raise CommandError(f"invalid outbound proxy URL: {e}") from None
+        _, self.address = _spec_parts(self.spec)
+        self.url = _spec_text(self.spec)
+        self.auth = (
+            "Basic " + base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
+            if username
+            else None
+        )
+        self.bypass = [p.strip().lower() for p in bypass if p and p.strip()]
+
+    def bypassed(self, *hosts) -> bool:
+        for host in hosts:
+            h = (host or "").lower().strip("[]").rstrip(".")
+            if not h:
+                continue
+            for pattern in self.bypass:
+                if pattern == "<local>":
+                    if h in ("localhost", "::1") or h.startswith("127.") or ("." not in h and ":" not in h):
+                        return True
+                elif pattern.startswith("."):
+                    if h.endswith(pattern) or h == pattern[1:]:
+                        return True
+                elif fnmatch.fnmatchcase(h, pattern):
+                    return True
+        return False
 
 
 class Bridge:
@@ -305,7 +450,35 @@ class Bridge:
 
         self.block_enabled = False
         self.block_rules: list[BlockRule] = []
+        self.block_default = BlockResponse("403")
+        self.block_refuse_connect = True
         self._load_initial_blocklist()
+
+        self.outbound: OutboundProxy | None = None
+        self.outbound_enabled = False
+        self.outbound_broken: str | None = None  # requested "on" with an unusable proxy: block
+        self._strategy_before_outbound: str | None = None
+        self._load_initial_outbound()
+
+        # User-Agent override (None = leave requests unchanged); active from the first request
+        self.user_agent: str | None = None
+        try:
+            self.user_agent = _clean_user_agent(os.environ.get("MITMGUI_USER_AGENT"))
+        except CommandError as e:
+            logger.warning("ignoring the User-Agent override: %s", e)
+
+    def _load_initial_outbound(self) -> None:
+        """Outbound proxy settings handed over at launch (without the password, which
+        arrives over the bridge): connections are routed from the very first one."""
+        path = os.environ.get("MITMGUI_OUTBOUND_FILE")
+        if not path or not os.path.isfile(path):
+            return
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            self._configure_outbound(data, change_options=False)
+        except Exception as e:
+            logger.warning("cannot load the outbound proxy settings: %s", e)
 
     def _load_initial_blocklist(self) -> None:
         """The GUI passes the block list as a file so that it is active before the
@@ -589,27 +762,83 @@ class Bridge:
                 continue
         return None
 
-    @staticmethod
-    def _block(flow: http.HTTPFlow, rule: BlockRule) -> None:
-        """Answer locally with 403 - the request never reaches the server."""
+    def _block(self, flow: http.HTTPFlow, rule: BlockRule) -> None:
+        """Answer locally (the rule's answer or the default one) - the request never
+        reaches the server. The answer itself does not reveal the block; only the GUI
+        records the matching rule."""
         flow.metadata[BLOCKED_KEY] = rule.text
-        flow.response = http.Response.make(
-            403,
-            f"Blocked by mitmproxy GUI\nrule: {rule.text}\n".encode("utf-8"),
-            {"Content-Type": "text/plain; charset=utf-8", "X-Blocked-By": "mitmproxy GUI"},
-        )
+        answer = rule.response or self.block_default
+        if answer.kill:
+            flow.kill()
+        else:
+            flow.response = answer.make()
+
+    def _refuse_tunnel(self, flow: http.HTTPFlow, rule: BlockRule) -> None:
+        """A refused CONNECT: clients only show a connection error, so a plain error status is enough."""
+        flow.metadata[BLOCKED_KEY] = rule.text
+        answer = self.block_default
+        if answer.kill:
+            flow.kill()
+            return
+        status = answer.status if answer.status >= 400 else 403
+        flow.response = http.Response.make(status, b"", {"Date": email.utils.formatdate(usegmt=True)})
 
     # ------------------------------------------------------------------
     # mitmproxy event hooks
     # ------------------------------------------------------------------
 
+    def requestheaders(self, flow: http.HTTPFlow) -> None:
+        """Apply the User-Agent override, then route the (not yet opened) server connection
+        through the outbound proxy."""
+        if self.user_agent and flow.live:
+            _apply_user_agent(flow.request, self.user_agent)
+        proxy = self.outbound
+        if not (self.outbound_enabled and proxy) or not flow.live:
+            return
+        server = flow.server_conn
+        if server is None or server.via is not None or server.timestamp_start is not None:
+            return  # upstream mode already chains, or the connection is already open
+        # Only the real destination decides about the bypass: the Host header is client-controlled.
+        if proxy.bypassed(flow.request.host):
+            return
+        server.via = proxy.spec
+
+    def server_connect(self, data) -> None:
+        """Last check before any server connection is opened (HTTP or not): while the
+        outbound route is on, a connection that is neither routed through it nor bypassed
+        is refused instead of going out directly (ignored hosts, raw TCP / UDP, ...)."""
+        server = data.server
+        address = getattr(server, "address", None)
+        host = str(address[0]) if address else ""
+        if self.outbound_broken:
+            server.error = f"outbound route misconfigured ({self.outbound_broken}); connection refused"
+            return
+        proxy = self.outbound
+        if not (self.outbound_enabled and proxy):
+            return
+        if getattr(server, "via", None) is not None or proxy.bypassed(host):
+            return
+        if address and (host.lower(), address[1]) == (str(proxy.address[0]).lower(), proxy.address[1]):
+            return  # the connection to the outbound proxy itself (mitmproxy tunnels through it)
+        server.error = "not routed through the outbound proxy (only HTTP(S) can be chained); connection refused"
+
+    def http_connect_upstream(self, flow: http.HTTPFlow) -> None:
+        """Authenticate the CONNECT that mitmproxy sends to the outbound proxy."""
+        proxy = self.outbound
+        if not (self.outbound_enabled and proxy and proxy.auth):
+            return
+        address = getattr(flow.server_conn, "address", None)
+        if address and (str(address[0]).lower(), address[1]) == (str(proxy.address[0]).lower(), proxy.address[1]):
+            flow.request.headers["Proxy-Authorization"] = proxy.auth
+
     def http_connect(self, flow: http.HTTPFlow) -> None:
-        """Regular proxy mode: refuse the tunnel itself for blocked hosts."""
-        if not self.block_enabled or not flow.live:
+        """Regular proxy mode: refuse the tunnel itself for blocked hosts. Rules with their
+        own answer are skipped here: they answer inside the (decrypted) TLS connection."""
+        if not (self.block_enabled and self.block_refuse_connect) or not flow.live:
             return
         for rule in self.block_rules:
-            if rule.matches_host(flow.request.host):
-                self._block(flow, rule)
+            if rule.response is None and rule.matches_host(flow.request.host):
+                self._refuse_tunnel(flow, rule)
                 self._remember(flow)
                 self._emit(flow, "request", req_body=True, resp_body=True)
                 return
@@ -751,6 +980,77 @@ class Bridge:
             resumed = self._resume_all()
         return {"resumed": resumed}
 
+    def _configure_outbound(self, cmd: dict, change_options: bool = True) -> dict:
+        enabled = bool(cmd.get("enabled", False))
+        url = str(cmd.get("url") or "").strip()
+        bypass = cmd.get("bypass") or []
+        if isinstance(bypass, str):
+            bypass = re.split(r"[;,\s]+", bypass)
+        previous = (self.outbound_enabled, self.outbound.url if self.outbound else None,
+                    self.outbound.auth if self.outbound else None,
+                    tuple(self.outbound.bypass) if self.outbound else (), self.outbound_broken)
+        proxy = None
+        try:
+            if url:
+                proxy = OutboundProxy(url, str(cmd.get("username") or ""), str(cmd.get("password") or ""), bypass)
+            elif enabled:
+                raise CommandError("the outbound proxy URL is empty")
+        except CommandError as e:
+            if enabled:
+                # Fail closed: "on" with an unusable proxy must never mean "connect directly".
+                self.outbound = None
+                self.outbound_enabled = False
+                self.outbound_broken = str(e)
+                self._close_server_connections()
+            raise
+        self.outbound_broken = None
+        self.outbound = proxy
+        self.outbound_enabled = enabled and proxy is not None
+        if change_options:
+            self._apply_connection_strategy()
+        current = (self.outbound_enabled, proxy.url if proxy else None, proxy.auth if proxy else None,
+                   tuple(proxy.bypass) if proxy else (), None)
+        if current != previous:
+            self._close_server_connections()
+        return {"enabled": self.outbound_enabled, "url": proxy.url if proxy else None}
+
+    def _close_server_connections(self) -> None:
+        """The route changed: close the server connections that are already open, so that
+        kept-alive / HTTP/2 connections do not keep using the previous route."""
+        try:
+            proxyserver = ctx.master.addons.get("proxyserver")
+            for handler in list(getattr(proxyserver, "connections", {}).values()):
+                for conn, io in list(handler.transports.items()):
+                    if conn is handler.client:
+                        continue
+                    writer = getattr(io, "writer", None)
+                    if writer is not None:
+                        writer.close()
+        except Exception as e:
+            logger.warning("cannot close the open server connections: %s", e)
+
+    def _apply_connection_strategy(self) -> None:
+        """The route is chosen when the first request arrives, so server connections must
+        not be opened before that (connection_strategy=lazy) while the outbound proxy is on."""
+        try:
+            current = ctx.options.connection_strategy
+            if self.outbound_enabled:
+                if current != "lazy":
+                    self._strategy_before_outbound = current
+                    ctx.options.update(connection_strategy="lazy")
+            elif self._strategy_before_outbound is not None:
+                ctx.options.update(connection_strategy=self._strategy_before_outbound)
+                self._strategy_before_outbound = None
+        except Exception as e:
+            logger.warning("cannot change connection_strategy: %s", e)
+
+    def _cmd_set_outbound_proxy(self, cmd: dict):
+        return self._configure_outbound(cmd)
+
+    def _cmd_set_user_agent(self, cmd: dict):
+        self.user_agent = _clean_user_agent(cmd.get("user_agent"))
+        return {"user_agent": self.user_agent}
+
     def _cmd_set_blocklist(self, cmd: dict):
         """Valid rules are applied even if some lines are invalid (reported back)."""
         rules: list[BlockRule] = []
@@ -763,7 +1063,14 @@ class Bridge:
                 rules.append(BlockRule(text))
             except CommandError as e:
                 errors.append(f"line {number}: {e}")
+        try:
+            default = BlockResponse(str(cmd.get("response") or "403"))
+        except CommandError as e:
+            errors.append(f"default answer: {e}")
+            default = BlockResponse("403")
         self.block_rules = rules
+        self.block_default = default
+        self.block_refuse_connect = bool(cmd.get("refuse_connect", True))
         self.block_enabled = bool(cmd.get("enabled", True))
         return {"count": len(rules), "errors": errors}
 
